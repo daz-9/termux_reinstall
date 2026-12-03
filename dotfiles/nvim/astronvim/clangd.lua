@@ -4,5 +4,7 @@
 return {
   "AstroNvim/astrolsp",
   ---@type AstroLSPOpts
-  opts = { servers = { "clangd" } },
+  opts = function(_, opts)
+    opts.servers = vim.list_extend(opts.servers or {}, { "clangd" })
+  end,
 }

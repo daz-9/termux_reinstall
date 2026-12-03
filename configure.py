@@ -18,6 +18,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 WALLPAPER_URL = "https://raw.githubusercontent.com/Ahwxorg/Wallpapers/main/aenami/alena-aenami-eternity-1080px.jpg"
 SWAYFX_PANVK_RAW = "https://raw.githubusercontent.com/daz-9/termux-swayfx-panvk/main"
+NERD_FONT_BASE = "https://raw.githubusercontent.com/ryanoasis/nerd-fonts/master/patched-fonts/JetBrainsMono/Ligatures"
+NERD_FONT_FILES = (
+    "JetBrainsMonoNerdFont-Regular.ttf",
+    "JetBrainsMonoNerdFont-Bold.ttf",
+)
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -45,6 +50,8 @@ def _install_asset(src_parts: tuple[str, ...], dest_raw: str, mode: int = 0o644,
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         if backup and os.path.exists(dest):
             shutil.copy2(dest, dest + ".bak")
+        if os.path.islink(dest):
+            os.unlink(dest)
         shutil.copyfile(_asset_path(*src_parts), dest)
         os.chmod(dest, mode)
         print(f"[+] wrote {dest_raw}")
@@ -103,7 +110,7 @@ def main() -> int:
     from simple_term_menu import TerminalMenu
 
     terminal_menu = TerminalMenu(
-        ["Zsh", "Neovim", "Font", "Tmux", "Git", "x11", "PanVK", "SwayFX"],
+        ["Zsh", "Neovim", "Font", "Tmux", "Git", "X11", "Wayland", "PanVK", "SwayFX"],
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to configure (use space to select, enter to confirm):",
@@ -149,6 +156,7 @@ def dispatch(choices: tuple[str, ...]) -> int:
         "tmux": lambda: configure_tmux(),
         "git": lambda: configure_git(),
         "x11": lambda: configure_x11(),
+        "wayland": lambda: configure_wayland(),
         "rish": lambda: configure_rish(),
         "panvk": lambda: configure_panvk(),
         "gpu": lambda: configure_panvk(),
@@ -256,6 +264,21 @@ fi
 # <<< panvk hardware acceleration <<<
 """
 
+BASH_LOCAL_PATH_MARKER = "# >>> local bin and dotnet PATH >>>"
+BASH_LOCAL_PATH = f"""
+{BASH_LOCAL_PATH_MARKER}
+if [ -d "$HOME/.local/bin" ]; then
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+
+if [ -d "$HOME/.dotnet/tools" ]; then
+  export PATH="$HOME/.dotnet/tools:$PATH"
+  export DOTNET_ROOT="${{PREFIX:-/data/data/com.termux/files/usr}}/lib/dotnet"
+  export DOTNET_ROLL_FORWARD=Major
+fi
+# <<< local bin and dotnet PATH <<<
+"""
+
 
 def _append_rc_block(rc_raw: str, marker: str, block: str, label: str):
     """Append a marked config block to a shell rc file once (re-running doesn't duplicate it)."""
@@ -325,6 +348,24 @@ def configure_starship():
         print("[!] starship not found yet, install starship (run Setup) to enable prompt")
 
 
+def _disable_omz_theme():
+    """Clear ZSH_THEME in ~/.zshrc so Oh My Zsh does not load robbyrussell before Starship."""
+    zshrc = os.path.expanduser("~/.zshrc")
+    if not os.path.exists(zshrc):
+        return
+    try:
+        with open(zshrc) as f:
+            text = f.read()
+        updated, count = re.subn(r'^ZSH_THEME="[^"]+"', 'ZSH_THEME=""', text, count=1, flags=re.M)
+        if count:
+            with open(zshrc, "w") as f:
+                f.write(updated)
+            print("[+] cleared ZSH_THEME in ~/.zshrc (Starship manages prompt)")
+    except OSError as e:
+        print(f"[-] updating ZSH_THEME in ~/.zshrc failed: {e}")
+        failures.append("updating ZSH_THEME in ~/.zshrc")
+
+
 def configure_zsh() -> int:
     """Install Oh My Zsh, plugins, aliases, CLI tool hooks, Starship prompt, and rish."""
     if not shutil.which("zsh"):
@@ -348,8 +389,9 @@ def configure_zsh() -> int:
     _append_zshrc_block(ZSH_ALIASES_MARKER, ZSH_ALIASES, "aliases")
     _append_zshrc_block(ZSH_CLI_TOOLS_MARKER, ZSH_CLI_TOOLS, "CLI tools (zoxide, fzf, bat)")
     configure_starship()
+    _disable_omz_theme()
     _append_zshrc_block(ZSH_STARSHIP_MARKER, ZSH_STARSHIP, "starship prompt")
-    _append_zshrc_block(PANVK_ENV_MARKER, PANVK_ENV_ZSH, "panvk hardware acceleration")
+    _append_rc_block("~/.bashrc", BASH_LOCAL_PATH_MARKER, BASH_LOCAL_PATH, "local bin and dotnet PATH")
     configure_rish()
     return 0
 
@@ -417,14 +459,47 @@ def _configure_termux_properties(termux_dir: str) -> bool:
         return False
 
 
+def _install_nerd_font_gui() -> bool:
+    """Ensure JetBrainsMono Nerd Font is available to Fontconfig GUI apps under ~/.local/share/fonts."""
+    fonts_dir = os.path.expanduser("~/.local/share/fonts")
+    os.makedirs(fonts_dir, exist_ok=True)
+    termux_font = os.path.expanduser("~/.termux/font.ttf")
+    ok = True
+    updated = False
+    for fname in NERD_FONT_FILES:
+        dest = os.path.join(fonts_dir, fname)
+        if os.path.exists(dest):
+            print(f"[+] {fname} already in ~/.local/share/fonts")
+            continue
+        if fname == "JetBrainsMonoNerdFont-Regular.ttf" and os.path.exists(termux_font):
+            try:
+                shutil.copyfile(termux_font, dest)
+                os.chmod(dest, 0o644)
+                print(f"[+] copied ~/.termux/font.ttf -> ~/.local/share/fonts/{fname}")
+                updated = True
+                continue
+            except OSError as e:
+                print(f"[-] copying ~/.termux/font.ttf failed: {e}")
+        url = f"{NERD_FONT_BASE}/{fname}"
+        if run(f"curl -fsSL '{url}' -o '{dest}.tmp' && mv '{dest}.tmp' '{dest}'", f"downloading {fname}"):
+            os.chmod(dest, 0o644)
+            updated = True
+        else:
+            ok = False
+    if updated and shutil.which("fc-cache"):
+        run("fc-cache -f", "refreshing Fontconfig cache")
+    return ok
+
+
 def configure_font() -> int:
     """Download JetBrainsMono Nerd Font, install Catppuccin colors, and set termux.properties."""
     termux_dir = os.path.expanduser("~/.termux")
     ok = run("mkdir -p ~/.termux/", "creating ~/.termux")
     ok = ok and run(
-        "curl -fsSL https://raw.githubusercontent.com/ryanoasis/nerd-fonts/master/patched-fonts/JetBrainsMono/Ligatures/JetBrainsMonoNerdFont-Regular.ttf -o ~/.termux/font.ttf.tmp && mv ~/.termux/font.ttf.tmp ~/.termux/font.ttf",
+        f"curl -fsSL '{NERD_FONT_BASE}/JetBrainsMonoNerdFont-Regular.ttf' -o ~/.termux/font.ttf.tmp && mv ~/.termux/font.ttf.tmp ~/.termux/font.ttf",
         "downloading Nerd Font",
     )
+    ok = _install_nerd_font_gui() and ok
     ok = _install_asset(("dotfiles", "termux", "colors.properties"), "~/.termux/colors.properties") and ok
     ok = _configure_termux_properties(termux_dir) and ok
     if ok:
@@ -491,13 +566,14 @@ def _write_lsp_spec(distro: str, filename: str, bin_name: str, missing_hint: str
 
 
 def configure_vim_astrovim() -> int:
-    """Install AstroNvim template config and wire up Termux-native LSPs."""
+    """Install AstroNvim template config and wire up Termux-native LSPs & DAP."""
     _backup_nvim_dirs()
     if not run("git clone --depth 1 https://github.com/AstroNvim/template ~/.config/nvim", "cloning AstroNvim"):
         _restore_nvim_dirs()
         return 1
     subprocess.run("rm -rf ~/.config/nvim/.git", shell=True)
     _write_lsp_spec("astronvim", "clangd.lua", "clangd", "install clang (run Setup) for C completion/diagnostics")
+    _write_lsp_spec("astronvim", "dap.lua", "lldb-dap", "install lldb (run Setup) for C/C++/Rust debugging")
     _write_lsp_spec("astronvim", "lua_ls.lua", "lua-language-server", "install lua-language-server (run Setup) for Lua completion/diagnostics")
     _write_lsp_spec("astronvim", "csharp_ls.lua", "csharp-ls", "install dotnet-sdk-9.0 + csharp-ls (run Setup) for C# completion/diagnostics")
     _write_lsp_spec("astronvim", "python_lsp.lua", "basedpyright-langserver", "install nodejs + basedpyright + ruff (run Setup) for Python completion/diagnostics")
@@ -696,6 +772,11 @@ def configure_panvk() -> int:
         f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/gpu' -o '{gpu_dest}.tmp' && chmod 0755 '{gpu_dest}.tmp' && mv '{gpu_dest}.tmp' '{gpu_dest}'",
         "installing ~/.local/bin/gpu",
     ) and ok
+    virgl_dest = os.path.expanduser("~/.local/bin/virgl-angle")
+    ok = run(
+        f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/virgl-angle' -o '{virgl_dest}.tmp' && chmod 0755 '{virgl_dest}.tmp' && mv '{virgl_dest}.tmp' '{virgl_dest}'",
+        "installing ~/.local/bin/virgl-angle",
+    ) and ok
     _append_rc_block("~/.zshrc", PANVK_ENV_MARKER, PANVK_ENV_ZSH, "panvk hardware acceleration")
     _append_rc_block("~/.bashrc", PANVK_ENV_MARKER, PANVK_ENV_BASH, "panvk hardware acceleration")
     return 0 if ok else 1
@@ -715,8 +796,8 @@ def configure_swayfx() -> int:
     return 0 if ok else 1
 
 
-def configure_x11() -> int:
-    """Build native daemons/cursors/shims and deploy X11, Wayland, and Quickshell configs."""
+def _configure_gui_common() -> None:
+    """Install shared GUI assets: wallpaper, Nerd Fonts, cursor theme, qs-native, Quickshell components/scripts, rofi, and browser wrappers."""
     wall_dir = os.path.expanduser("~/.local/share/wallpapers")
     wall_path = os.path.join(wall_dir, "wallpaper.jpg")
     if not os.path.exists(wall_path):
@@ -726,14 +807,41 @@ def configure_x11() -> int:
             "downloading wallpaper",
         )
 
+    _install_nerd_font_gui()
     _install_touch_cursor_theme()
-    _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
     _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
     configure_rish()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    common_assets = [
+        (("daemons", "scripts", "quickshell", "android_status.py"), "~/.config/quickshell/scripts/android_status.py", 0o755),
+        (("daemons", "scripts", "quickshell", "weather.py"), "~/.config/quickshell/scripts/weather.py", 0o755),
+        (("daemons", "scripts", "quickshell", "wifi.py"), "~/.config/quickshell/scripts/wifi.py", 0o755),
+        (("daemons", "scripts", "quickshell", "notifications.py"), "~/.config/quickshell/scripts/notifications.py", 0o755),
+        (("dotfiles", "x11", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
+        (("dotfiles", "x11", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
+        (("dotfiles", "x11", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
+        (("dotfiles", "x11", "chromium-default.conf"), os.path.join(prefix, "etc", "chromium", "default.conf"), 0o644),
+        (("daemons", "bin", "chromium"), "~/.local/bin/chromium", 0o755),
+        (("daemons", "bin", "chromium"), "~/.local/bin/chromium-browser", 0o755),
+    ]
+
+    _install_dir_assets(("dotfiles", "quickshell", "components"), "~/.config/quickshell/components", 0o644)
+    for src_parts, dest_raw, mode in common_assets:
+        _install_asset(src_parts, dest_raw, mode)
+
+    for profile_dir in sorted(glob.glob(os.path.expanduser("~/.config/mozilla/firefox/*.default*"))):
+        if os.path.isdir(profile_dir):
+            _install_asset(("dotfiles", "x11", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
+
+
+def configure_x11() -> int:
+    """Build shared GUI daemons and deploy X11 (bspwm, polybar, sxhkd, xfce4-terminal, X11 Quickshell) configs."""
+    _configure_gui_common()
+
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     prefix_bin = os.path.join(prefix, "bin")
-    assets = [
+    x11_assets = [
         (("dotfiles", "x11", "Xresources"), "~/.Xresources", 0o644),
         (("dotfiles", "x11", "bspwm", "bspwmrc"), "~/.config/bspwm/bspwmrc", 0o755),
         (("dotfiles", "x11", "sxhkd", "sxhkdrc"), "~/.config/sxhkd/sxhkdrc", 0o644),
@@ -741,41 +849,39 @@ def configure_x11() -> int:
         (("dotfiles", "x11", "polybar", "battery.sh"), "~/.config/polybar/battery.sh", 0o755),
         (("dotfiles", "x11", "polybar", "launch.sh"), "~/.config/polybar/launch.sh", 0o755),
         (("dotfiles", "quickshell", "shell.qml"), "~/.config/quickshell/shell.qml", 0o644),
-        (("dotfiles", "quickshell", "wayland.qml"), "~/.config/quickshell/wayland.qml", 0o644),
         (("dotfiles", "quickshell", "launch.sh"), "~/.config/quickshell/launch.sh", 0o755),
+        (("dotfiles", "x11", "xfce4", "terminalrc"), "~/.config/xfce4/terminal/terminalrc", 0o644),
+        (("dotfiles", "x11", "xfce4", "xfce4-terminal.xml"), "~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml", 0o644),
+        (("dotfiles", "x11", "gtk-3.0", "gtk.css"), "~/.config/gtk-3.0/gtk.css", 0o644),
+        (("dotfiles", "x11", "start-x11.sh"), "~/start-x11.sh", 0o755),
+        (("dotfiles", "x11", "start-x11.sh"), os.path.join(prefix_bin, "desktop"), 0o755),
+    ]
+    for src_parts, dest_raw, mode in x11_assets:
+        _install_asset(src_parts, dest_raw, mode)
+    return 0
+
+
+def configure_wayland() -> int:
+    """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, labwc, foot, Wayland-only Quickshell) configs."""
+    _configure_gui_common()
+    _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
+
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    prefix_bin = os.path.join(prefix, "bin")
+    wayland_assets = [
+        (("dotfiles", "quickshell", "wayland.qml"), "~/.config/quickshell/wayland.qml", 0o644),
         (("dotfiles", "quickshell", "launch-wayland.sh"), "~/.config/quickshell/launch-wayland.sh", 0o755),
-        (("daemons", "scripts", "quickshell", "android_status.py"), "~/.config/quickshell/scripts/android_status.py", 0o755),
-        (("daemons", "scripts", "quickshell", "weather.py"), "~/.config/quickshell/scripts/weather.py", 0o755),
-        (("daemons", "scripts", "quickshell", "wifi.py"), "~/.config/quickshell/scripts/wifi.py", 0o755),
-        (("daemons", "scripts", "quickshell", "notifications.py"), "~/.config/quickshell/scripts/notifications.py", 0o755),
         (("dotfiles", "wayland", "sway", "config"), "~/.config/sway/config", 0o644),
         (("dotfiles", "wayland", "swayfx", "config"), "~/.config/swayfx/config", 0o644),
         (("dotfiles", "wayland", "labwc", "rc.xml"), "~/.config/labwc/rc.xml", 0o644),
         (("dotfiles", "wayland", "labwc", "themerc"), "~/.config/labwc/themerc", 0o644),
         (("dotfiles", "wayland", "labwc", "autostart"), "~/.config/labwc/autostart", 0o755),
         (("dotfiles", "wayland", "foot", "foot.ini"), "~/.config/foot/foot.ini", 0o644),
-        (("dotfiles", "x11", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
-        (("dotfiles", "x11", "xfce4", "terminalrc"), "~/.config/xfce4/terminal/terminalrc", 0o644),
-        (("dotfiles", "x11", "xfce4", "xfce4-terminal.xml"), "~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml", 0o644),
-        (("dotfiles", "x11", "gtk-3.0", "gtk.css"), "~/.config/gtk-3.0/gtk.css", 0o644),
-        (("dotfiles", "x11", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
-        (("dotfiles", "x11", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
-        (("dotfiles", "x11", "chromium-default.conf"), os.path.join(prefix, "etc", "chromium", "default.conf"), 0o644),
-        (("daemons", "bin", "chromium"), "~/.local/bin/chromium", 0o755),
-        (("daemons", "bin", "chromium"), "~/.local/bin/chromium-browser", 0o755),
-        (("dotfiles", "x11", "start-x11.sh"), "~/start-x11.sh", 0o755),
         (("dotfiles", "wayland", "start-wayland.sh"), "~/start-wayland.sh", 0o755),
-        (("dotfiles", "x11", "start-x11.sh"), os.path.join(prefix_bin, "desktop"), 0o755),
         (("dotfiles", "wayland", "start-wayland.sh"), os.path.join(prefix_bin, "desktop-wayland"), 0o755),
     ]
-
-    _install_dir_assets(("dotfiles", "quickshell", "components"), "~/.config/quickshell/components", 0o644)
-    for src_parts, dest_raw, mode in assets:
+    for src_parts, dest_raw, mode in wayland_assets:
         _install_asset(src_parts, dest_raw, mode)
-
-    for profile_dir in sorted(glob.glob(os.path.expanduser("~/.config/mozilla/firefox/*.default*"))):
-        if os.path.isdir(profile_dir):
-            _install_asset(("dotfiles", "x11", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
     return 0
 
 

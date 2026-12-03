@@ -1,6 +1,10 @@
+mod android_status;
+mod notifications;
 mod proc_stats;
 mod rish;
 mod sys_diag;
+mod weather;
+mod wifi;
 mod wl_workspaces;
 mod x11;
 
@@ -9,7 +13,7 @@ use std::process::ExitCode;
 
 fn usage() {
     eprintln!(
-        "usage: qs-native <cpu|sys-diag|hide-cursor|submenu-watch|wl-workspaces|media-stream|media-status|focus-status|focus-toggle|calendar>"
+        "usage: qs-native <cpu|sys-diag|hide-cursor|submenu-watch|wl-workspaces|media-stream|media-status|focus-status|focus-toggle|calendar|android-status|wifi|notifications|weather>"
     );
 }
 
@@ -31,6 +35,10 @@ fn main() -> ExitCode {
         "focus-status" => rish::cmd_focus_status(),
         "focus-toggle" => rish::cmd_focus_toggle(),
         "calendar" => rish::cmd_calendar(&args[2..]),
+        "android-status" => android_status::cmd_android_status(&args[2..]),
+        "wifi" => wifi::cmd_wifi(&args[2..]),
+        "notifications" => notifications::cmd_notifications(&args[2..]),
+        "weather" => weather::cmd_weather(),
         other => {
             eprintln!("qs-native: unknown subcommand '{other}'");
             return ExitCode::from(2);

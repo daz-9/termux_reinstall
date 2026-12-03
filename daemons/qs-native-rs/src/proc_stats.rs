@@ -108,7 +108,9 @@ pub fn parse_meminfo(content: &str) -> MemInfo {
 
     let avail = mem_avail.unwrap_or(mem_free);
     let used_kb = (mem_total - avail).max(0);
-    let pct = ((used_kb as f64 * 100.0) / mem_total as f64).round().clamp(0.0, 100.0) as u8;
+    let pct = ((used_kb as f64 * 100.0) / mem_total as f64)
+        .round()
+        .clamp(0.0, 100.0) as u8;
 
     MemInfo {
         used_gb: format!("{:.1}", used_kb as f64 / 1_048_576.0),
@@ -126,7 +128,9 @@ pub fn read_mem_info() -> MemInfo {
 }
 
 pub fn cmd_cpu() -> Result<(), String> {
-    let ncpu = thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let ncpu = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
     let mut j_prev = read_total_jiffies();
     let mut t_prev = Instant::now();
     thread::sleep(Duration::from_millis(350));

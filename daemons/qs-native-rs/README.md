@@ -20,6 +20,10 @@ cargo run -- cpu
 3. **`media-status` / `focus-*` / `calendar` / `media-stream`** (`src/rish.rs`) — Parsers + unit tests are scaffolded; wire up persistent `rish` child process + stdin reader thread.
 4. **`wl-workspaces`** (`src/wl_workspaces.rs`) — Connect to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` over `UnixStream` and bind `ext_workspace_manager_v1`.
 5. **`hide-cursor` & `submenu-watch`** (`src/x11.rs`) — Uncomment `x11rb` in `Cargo.toml` and connect via `termux_x11_socket_path()` (`$TMPDIR/.X11-unix/X<num>`).
+6. **`android-status`** (`src/android_status.rs`) — Probe Termux:API (`termux-battery-status`) and Shizuku (`rish` / `adbd`) diagnostics.
+7. **`wifi`** (`src/wifi.rs`) — Port Wi-Fi status, scan, toggle, and open-network connect handlers (`src/wifi.rs`).
+8. **`notifications`** (`src/notifications.rs`) — Port Android notification list (`termux-notification-list` / `rish`), snooze, and app launch handlers.
+9. **`weather`** (`src/weather.rs`) — Port Open-Meteo current + 3-day forecast fetch and cache fallback.
 
 ## CI Cross-Compilation
 

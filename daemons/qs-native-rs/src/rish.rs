@@ -12,6 +12,14 @@ pub struct CalendarEvent {
 
 #[allow(dead_code)]
 #[derive(Debug, Serialize)]
+pub struct CalendarPayload {
+    pub kind: &'static str,
+    pub ok: bool,
+    pub events: Vec<CalendarEvent>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Serialize)]
 pub struct MediaPayload {
     pub kind: &'static str,
     pub available: bool,

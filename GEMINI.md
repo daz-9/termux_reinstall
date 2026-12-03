@@ -1,6 +1,6 @@
 # GUI Design & Architecture Rules
 
-All desktop GUI assets live under `dotfiles/` and `daemons/`, are deployed/compiled by `configure.py` (`configure_x11()`), and have their packages installed by `setup.py` (`install_x11()`). **Always update the source files under `dotfiles/`, `daemons/`, or `configure.py` first and run `python3 configure.py --x11`** rather than hand-editing files under `~/.config/`, `~/.local/`, or `$PREFIX/bin/`.
+All desktop GUI assets live under `dotfiles/` and `daemons/`, are deployed/compiled by `configure.py` (`configure_x11()` / `configure_wayland()`), and have their packages installed by `setup.py` (`install_x11()` / `install_wayland()`). **Always update the source files under `dotfiles/`, `daemons/`, or `configure.py` first and run `python3 configure.py --wayland` (and/or `--x11`)** rather than hand-editing files under `~/.config/`, `~/.local/`, or `$PREFIX/bin/`.
 
 ---
 
@@ -56,17 +56,17 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `labwc
 
 ## 4. Bar Responsibilities & Spatial Separation
 
-- **Top bar (Polybar on X11; Quickshell topbar on Wayland) = read-only statusbar:**
-  - Left: active window title (`xwindow` / toplevel title, truncated at 60 chars)
-  - Right: `cpu`, `memory` (`%gb_used% (%percentage_used%%)`), `battery` (+ thermals/Wi-Fi on Wayland), `date`
+- **Top bar (Polybar on X11; Quickshell `wayland.qml` topbar on Wayland) = read-only statusbar:**
+  - X11 (Polybar): left active window title (`xwindow`, truncated at 60 chars); right `cpu`, `memory` (`%gb_used% (%percentage_used%%)`), `battery`, `date`
+  - Wayland (Quickshell `wayland.qml` topbar): left `wmPill` (`SWAYFX` / `SWAY` / `LABWC`) + active window title, centered `clockPill` (`date`), right status pills (`cpu`, `memory`, thermals, `wifi`, `volume`, and `battery` + watts)
   - **Do not** place workspace lists, launchers, or interactive click menus on the top bar.
 - **Left dock (Quickshell) = touch control surface:**
-  - Anchored `top left` at `x=0px, y=80px`, `width=128px`, reserving `128px` left padding (`bspwm` struts + `bspc config left_padding 128`, or layer-shell exclusive zone on Wayland).
+  - Anchored `top left` (`x=0px, y=80px` on X11; `margins.top: 12` below topbar on Wayland), `width=128px`, reserving `128px` left padding (`bspwm` struts + `bspc config left_padding 128`, or layer-shell exclusive zone on Wayland).
   - Top-to-bottom grouping separated by `60×2px` `#45475a` dividers:
     1. **Launchers:** App drawer (`rofi -show drun`), Terminal (`xfce4-terminal` on X11 / `foot` on Wayland), Window switcher (`rofi -show window`)
     2. **Workspaces `1`–`6` & Layout:** Live `bspc subscribe report` / Sway IPC / `ext_workspace_manager_v1` state (`focused` blue pill, `occupied` surface pill + `8px` blue dot, `empty` transparent), followed by Monocle/Tiled toggle (`M`/`T`) on X11
     3. **Widgets & Notifications toggle:** 1-finger tap opens the two-part floating Widget Hub (`WidgetsDrawerContent.qml`: upper part with Open-Meteo Weather + 3-day forecast, Focus/DND, Termux:API & Shizuku diagnostics, and Wi-Fi status/metrics/scanner; lower part with MediaSession and Calendar + merged Agenda; hold any card to expand, tap non-button area to collapse, swipe left to close, or swipe left/right on Calendar to step months). 2-finger tap or `380ms` hold opens the Android Notifications drawer (`NotificationsDrawerContent.qml`, powered by `notifications.py` via Termux:API + `rish`)
-    4. **Spacer** (`Layout.fillHeight: true`)
+    4. **Spacer** (`Layout.fillHeight: true`, tap/hold toggle fallback for Widgets & Notifications on Wayland)
     5. **Window actions:** Float toggle, Fullscreen toggle, Close window
     6. **Audio:** `+`, Mute/`%` badge, `-` (instant visual update on tap)
     7. **Session toggle:** Opens the bottom-left `session_menu` popup at `x=140px` (**Reload Bars**, **Restart WM**, **Exit**)

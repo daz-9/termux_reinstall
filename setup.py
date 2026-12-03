@@ -92,44 +92,62 @@ def install_required_apps():
     ])
 
 
-def install_x11() -> int:
-    """Enable x11-repo/tur-repo and install Termux X11, quickshell, bspwm, polybar, rofi, and sxhkd."""
+GUI_COMMON_PACKAGES = [
+    "clang",
+    "libx11",
+    "libxi",
+    "libxfixes",
+    "dbus",
+    "pulseaudio",
+    "termux-api",
+    "rish-shizuku",
+    "termux-x11-nightly",
+    "quickshell",
+    "rofi",
+    "mesa",
+    "mesa-demos",
+    "vulkan-loader-generic",
+    "vulkan-tools",
+    "patchelf",
+    "fontconfig-utils",
+    "chromium",
+    "xorg-xcursorgen",
+]
+
+
+def _install_gui_packages(extra: list[str]) -> int:
+    """Enable x11-repo/tur-repo and install common GUI dependencies plus stack-specific packages."""
     run("pkg install x11-repo tur-repo -y", "installing x11-repo and tur-repo")
     run(["pkg", "update", "-y"], "pkg update")
     run(["pkg", "upgrade", "-y"], "pkg upgrade")
-    _install_packages([
-        "clang",
-        "libx11",
-        "libxi",
-        "libxfixes",
-        "dbus",
-        "pulseaudio",
-        "termux-api",
-        "rish-shizuku",
-        "termux-x11-nightly",
-        "quickshell",
+    _install_packages(GUI_COMMON_PACKAGES + extra)
+    return 0
+
+
+def install_x11() -> int:
+    """Install Termux X11, bspwm, polybar, sxhkd, fastcompmgr, and Quickshell stack."""
+    return _install_gui_packages([
         "bspwm",
         "polybar",
-        "rofi",
         "sxhkd",
         "fastcompmgr",
+        "feh",
+        "xfce4-terminal",
+        "alacritty",
+        "virglrenderer-android",
+        "xorg-xsetroot",
+        "xorg-xrdb",
+    ])
+
+
+def install_wayland() -> int:
+    """Install Termux Wayland (sway, swaybg, labwc, foot) and Quickshell stack."""
+    return _install_gui_packages([
         "sway",
         "swaybg",
         "labwc",
         "foot",
-        "feh",
-        "xfce4-terminal",
-        "alacritty",
-        "mesa",
-        "mesa-demos",
-        "vulkan-loader-generic",
-        "vulkan-tools",
-        "patchelf",
-        "virglrenderer-android",
-        "xorg-xcursorgen",
-        "xorg-xsetroot",
     ])
-    return 0
 
 
 # --- Xmake & LSP Tooling -----------------------------------------------------
@@ -323,10 +341,11 @@ def setup_core() -> int:
 
 
 def dispatch(choices: tuple[str, ...]) -> int:
-    """Dispatch setup choices ('core', 'x11') from menu entries or CLI flags."""
+    """Dispatch setup choices ('core', 'x11', 'wayland') from menu entries or CLI flags."""
     handlers = {
         "core": lambda: setup_core(),
         "x11": lambda: install_x11(),
+        "wayland": lambda: install_wayland(),
     }
     rc = 0
     for choice in choices:
@@ -364,11 +383,11 @@ def main() -> int:
         try:
             from simple_term_menu import TerminalMenu
         except ImportError:
-            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --x11")
+            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --x11 --wayland")
             return 1
 
     terminal_menu = TerminalMenu(
-        ["Core", "x11"],
+        ["Core", "X11", "Wayland"],
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to set up (use space to select, enter to confirm):",

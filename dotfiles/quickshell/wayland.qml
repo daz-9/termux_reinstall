@@ -9,6 +9,7 @@ ShellRoot {
     id: root
 
     readonly property bool isSway: (Quickshell.env("SWAYSOCK") || "").length > 0
+    readonly property string desktopWm: (Quickshell.env("DESKTOP_WM") || "").toLowerCase()
     ListModel {
         id: desktopModel
         ListElement { num: 1; focused: true; occupied: false; urgent: false }
@@ -422,7 +423,7 @@ ShellRoot {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.isSway ? "SWAY" : "LABWC"
+                            text: root.desktopWm === "swayfx" ? "SWAYFX" : (root.isSway ? "SWAY" : "LABWC")
                             color: Theme.colText
                             font.family: Theme.uiFont
                             font.pixelSize: 15

@@ -4,6 +4,7 @@ set -u
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 export PATH="$HOME/.local/bin:$PATH"
 export DISPLAY="${DISPLAY:-:0}"
+DISP_NUM="${DISPLAY#:}"
 export TERMUX_X11_DISPLAY="$DISPLAY"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$PREFIX/tmp}"
 export TMPDIR="${TMPDIR:-$XDG_RUNTIME_DIR}"
@@ -39,7 +40,7 @@ kill_procs() {
 
 cleanup() {
   kill_procs quickshell qs-native swaybg swayfx sway labwc Xwayland polybar sxhkd bspwm termux-x11
-  rm -f "$XDG_RUNTIME_DIR"/.X11-unix/X* "$XDG_RUNTIME_DIR"/.X*-lock "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
+  rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
 }
 trap cleanup EXIT INT TERM
 
@@ -50,10 +51,10 @@ for proc in quickshell qs-native swaybg swayfx sway labwc Xwayland polybar fastc
     HAD_STALE=1
   fi
 done
-if pkill -f "com.termux.x11" 2>/dev/null; then
+if pkill -f "com.termux.x11 ${DISPLAY}" 2>/dev/null; then
   HAD_STALE=1
 fi
-rm -f "$XDG_RUNTIME_DIR"/.X11-unix/X* "$XDG_RUNTIME_DIR"/.X*-lock "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
+rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
 if ! pgrep -x chrome >/dev/null 2>&1; then
   rm -f "$XDG_CONFIG_HOME/chromium/SingletonLock" "$XDG_CONFIG_HOME/chromium/SingletonSocket" "$XDG_CONFIG_HOME/chromium/SingletonCookie"
 fi
@@ -73,6 +74,8 @@ if ! command -v "$WM" >/dev/null 2>&1; then
     exit 1
   fi
 fi
+
+export DESKTOP_WM="$WM"
 
 if [ -n "$USER_RENDERER" ]; then
   export WLR_RENDERER="$USER_RENDERER"
@@ -134,7 +137,7 @@ fi
 # Nested Wayland on Termux:X11
 am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity >/dev/null 2>&1 &
 if command -v dbus-launch >/dev/null 2>&1; then
-  termux-x11 :0 -xstartup "dbus-launch --exit-with-session $WM_CMD"
+  termux-x11 "$DISPLAY" -xstartup "dbus-launch --exit-with-session $WM_CMD"
 else
-  termux-x11 :0 -xstartup "$WM_CMD"
+  termux-x11 "$DISPLAY" -xstartup "$WM_CMD"
 fi

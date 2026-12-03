@@ -27,6 +27,7 @@ termux_reinstall/
 > [!IMPORTANT]
 > - **Newcomers:** Install the **GitHub release builds** of both [Termux](https://github.com/termux/termux-app/releases) and [Termux:X11](https://github.com/termux/termux-x11/releases) (do **not** use the Google Play Store builds).
 > - **Widgets requirement:** **Shizuku** and **Termux:API** (both the Android app and `termux-api` package) are required for the Quickshell widgets (MediaSession, Focus/DND, Calendar & Agenda, Wi-Fi scan/toggle, system diagnostics, and Android Notifications).
+> - **GPU note:** The **PanVK** (`--panvk`) and **SwayFX** (`--swayfx`) options are specific to **ARM Mali GPUs** (tested on Mali-G68 MC5). On Snapdragon/Adreno or other GPUs, skip those two options and use `desktop-wayland sway` (`pixman`) or `desktop` (X11).
 
 Paste this into a fresh Termux session:
 
@@ -50,7 +51,8 @@ Installs the packages:
 | Editor | `neovim`, `lua55`, `luarocks`, `lua-language-server`, `tree-sitter`, `dotnet-sdk-9.0` + `csharp-ls`, `nodejs` + `basedpyright`, `ruff`, `ripgrep`, `fd`, `fzf`, `lazygit` |
 | Shell & CLI | `zsh`, `starship`, `git`, `zip`, `eza`, `yazi`, `zoxide`, `bat`, `glow`, `tmux`, `man`, `manpages`, `fastfetch`, `termux-api`, `rish-shizuku` |
 | GitHub | `git`, `git-delta`, `openssh`, `gh` |
-| **x11** *(optional in `setup.py`)* | `x11-repo`, `tur-repo`, `clang`, `libx11`, `libxi`, `libxfixes`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `termux-x11-nightly`, `quickshell`, `bspwm`, `polybar`, `rofi`, `sxhkd`, `fastcompmgr`, `sway`, `swaybg`, `labwc`, `foot`, `feh`, `xfce4-terminal`, `alacritty`, `mesa`, `mesa-demos`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `virglrenderer-android`, `xorg-xcursorgen`, `xorg-xsetroot` |
+| **X11** *(optional in `setup.py`)* | Shared GUI (`x11-repo`, `tur-repo`, `clang`, `libx11`, `libxi`, `libxfixes`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `termux-x11-nightly`, `quickshell`, `rofi`, `mesa`, `mesa-demos`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `chromium`, `xorg-xcursorgen`) + `bspwm`, `polybar`, `sxhkd`, `fastcompmgr`, `feh`, `xfce4-terminal`, `alacritty`, `virglrenderer-android`, `xorg-xsetroot`, `xorg-xrdb` |
+| **Wayland** *(optional in `setup.py`)* | Shared GUI packages above + `sway`, `swaybg`, `labwc`, `foot` |
 
 Then sets **zsh** as the default shell (only if zsh actually installed).
 
@@ -61,14 +63,14 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 | Option | What it does |
 |--------|--------------|
 | **Zsh** | Installs [Oh My Zsh](https://ohmyz.sh/), `zsh-autosuggestions` + `zsh-syntax-highlighting` (plus `git`, `colored-man-pages`), wires up `zoxide`/`fzf`/`bat`/`yazi` (`y` wrapper)/`fastfetch` (skipped inside `tmux`/Neovim), prepends `~/.local/bin` to `PATH`, sets `.NET` env (`~/.dotnet/tools`, `DOTNET_ROOT`, `DOTNET_ROLL_FORWARD=Major`), installs [`dotfiles/shell/starship.toml`](dotfiles/shell/starship.toml) (`xmake`, C, Python, etc.), installs `~/.local/bin/rish`, and adds aliases |
-| **Neovim** | Installs [AstroNvim](https://astronvim.com/). Existing configs are backed up to `*.bak`. Uses Termux's native `clangd`, `lua-language-server`, `csharp-ls`, `basedpyright`, and `ruff` instead of Mason ([clangd#1944](https://github.com/clangd/clangd/issues/1944)), disables Mason auto-installs, fixes Termux italic comment clipping (`termux_cursor.lua`), and includes `tokyonight` + Snacks colorscheme preview |
-| **Font** | Installs JetBrainsMono Nerd Font (`~/.termux/font.ttf`), Catppuccin Mocha colors (`~/.termux/colors.properties`), and Termux app tweaks (`~/.termux/termux.properties`: `bell-character = ignore`, `hide-soft-keyboard-on-startup`, `volume-keys = volume`, `extra-keys = []`, `disable-hardware-keyboard-shortcuts = false`, `back-key=escape`) |
+| **Neovim** | Installs [AstroNvim](https://astronvim.com/). Existing configs are backed up to `*.bak`. Uses Termux's native `clangd`, `lua-language-server`, `csharp-ls`, `basedpyright`, and `ruff` instead of Mason ([clangd#1944](https://github.com/clangd/clangd/issues/1944)), configures `nvim-dap` with Termux's native `lldb-dap` for C/C++/Rust debugging (including an `xmake` debug-build launch target), disables Mason auto-installs, fixes Termux italic comment clipping (`termux_cursor.lua`), and includes `tokyonight` + Snacks colorscheme preview |
+| **Font** | Installs JetBrainsMono Nerd Font (`~/.termux/font.ttf` & `~/.local/share/fonts/`), Catppuccin Mocha colors (`~/.termux/colors.properties`), and Termux app tweaks (`~/.termux/termux.properties`: `bell-character = ignore`, `hide-soft-keyboard-on-startup`, `volume-keys = volume`, `extra-keys = []`, `disable-hardware-keyboard-shortcuts = false`, `back-key=escape`) |
 | **Tmux** | Writes `~/.tmux.conf` (Catppuccin Mocha bar, mouse support, `Ctrl-a`/`Ctrl-b` prefix, `\|`/`-` splits, `Alt+Arrow` pane switching, `vi` copy mode with Android clipboard via `termux-clipboard-set`) |
 | **Git** | Configures `git-delta` side-by-side diffs with line numbers, `zdiff3` merge conflicts, and `diff.colorMoved` in `~/.gitconfig`, plus `delta` + Nerd Font icons in `~/.config/lazygit/config.yml` |
-| **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, `quickshell` (`shell.qml` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal`, builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native` (native C daemons & persistent `rish` pipe), installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
-| **Wayland** *(via `--x11`)* | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `labwc`, `foot`, and `quickshell` (`wayland.qml` top bar, touch dock, two-part expandable Widget Hub, and 2-finger/hold Android Notifications drawer), compiles `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), and writes `~/start-wayland.sh` (`desktop-wayland`) |
-| **PanVK** (`--panvk` / `--gpu`) | Installs Mali PanVK ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
-| **SwayFX** (`--swayfx`) | Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
+| **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, X11 `quickshell` (`shell.qml` + `launch.sh` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal` (+ GTK3 scrollbar CSS), builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native`, installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
+| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `labwc`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`) |
+| **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` & `~/.local/bin/virgl-angle` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
+| **SwayFX** (`--swayfx`) | *(ARM Mali + PanVK)* Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
 
 #### Custom `xmake` commands
 
@@ -101,12 +103,30 @@ Skip the menus by passing flags (case-insensitive, any number of them):
 
 ```sh
 python main.py --setup --configure
-python setup.py --core --x11
-python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --panvk, --swayfx
+python setup.py --core --wayland                               # or --x11 (or both)
+python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --panvk, --swayfx
 desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
 desktop-wayland [swayfx|sway|labwc] [--x11|--tgui] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL
 ```
+
+---
+
+## 🎮 Hardware Acceleration (ARM Mali GPU Specific)
+
+The **`--panvk`** and **`--swayfx`** configure options are tailored for **ARM Mali GPUs** (Valhall / CSF, tested on **Mali-G68 MC5**) using prebuilt binaries and ICD tooling from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk):
+
+* **Vulkan + OpenGL (`--panvk`):** Installs `panfrost_icd.aarch64.json` + `$PREFIX/lib/panvk-wsi/` symlinks so Vulkan apps use PanVK directly and OpenGL/GLES apps run through Mesa **Zink** (`GALLIUM_DRIVER=zink`).
+* **SwayFX over Zink/PanVK (`--swayfx`):** Uses patched `wlroots 0.20.2` + `scenefx 0.5.0` with `WLR_GLES2_NO_DMABUF=1` (damage-clipped `glReadPixels` readback) to avoid PanVK's AHB DMA-BUF `SYNC_FD` crash while enabling `corner_radius 24` rounded corners (blur and shadows disabled for performance).
+* **Helper commands:**
+  * `gpu --check` — verify PanVK Vulkan device and Zink OpenGL/EGL status
+  * `gpu <command>` — launch an app with PanVK + Zink
+  * `gpu --virgl <command>` — fallback to legacy VirGL ANGLE (`~/.local/bin/virgl-angle`)
+
+**Not on an ARM Mali GPU (e.g., Snapdragon Adreno, Samsung Xclipse, PowerVR)?**
+* **Skip `--panvk` and `--swayfx`** — all other setup/configure options are GPU-agnostic.
+* Launch Wayland with the CPU `pixman` renderer (`desktop-wayland sway` or `desktop-wayland labwc`) or use X11 (`desktop`, where Quickshell runs in software mode).
+* On Snapdragon Adreno devices, you can substitute Mesa Turnip (`mesa-vulkan-icd-freedreno` / `freedreno_icd.aarch64.json`) in place of PanVK.
 
 ---
 

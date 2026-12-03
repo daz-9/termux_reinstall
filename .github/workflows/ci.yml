@@ -116,18 +116,29 @@ jobs:
         run: |
           FAKE_HOME="$(mktemp -d)"
           FAKE_PREFIX="$(mktemp -d)"
-          mkdir -p "$FAKE_HOME/.local/share/wallpapers" "$FAKE_PREFIX/share" "$FAKE_PREFIX/bin"
+          mkdir -p "$FAKE_HOME/.local/share/wallpapers" "$FAKE_HOME/.local/share/fonts" "$FAKE_PREFIX/share" "$FAKE_PREFIX/bin"
           # Stub external network/Termux-only files so CI stays deterministic and offline
           printf 'stub' > "$FAKE_HOME/.local/share/wallpapers/wallpaper.jpg"
+          printf 'stub' > "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf"
+          printf 'stub' > "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf"
           printf 'stub' > "$FAKE_PREFIX/share/rish-shizuku.dex"
 
-          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11
+          # Verify --wayland alone deploys Wayland Quickshell only (no X11 shell.qml/launch.sh)
+          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --wayland
+          test -e "$FAKE_HOME/.config/quickshell/wayland.qml" || { echo "Missing wayland.qml" >&2; exit 1; }
+          test -e "$FAKE_HOME/.config/quickshell/launch-wayland.sh" || { echo "Missing launch-wayland.sh" >&2; exit 1; }
+          test ! -e "$FAKE_HOME/.config/quickshell/shell.qml" || { echo "Unexpected X11 shell.qml under --wayland" >&2; exit 1; }
+          test ! -e "$FAKE_HOME/.config/quickshell/launch.sh" || { echo "Unexpected X11 launch.sh under --wayland" >&2; exit 1; }
+
+          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11 --wayland
           # Re-run to verify idempotency
-          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11
+          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11 --wayland
 
           for f in \
             "$FAKE_HOME/.tmux.conf" \
             "$FAKE_HOME/.config/lazygit/config.yml" \
+            "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf" \
+            "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf" \
             "$FAKE_HOME/.local/bin/qs-native" \
             "$FAKE_HOME/.local/lib/libtgui_fix.so" \
             "$FAKE_HOME/.local/bin/rish" \

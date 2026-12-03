@@ -4,10 +4,14 @@ set -u
 
 PREFIX_DIR="${PREFIX:-/data/data/com.termux/files/usr}"
 REAL_BIN=""
-for cand in "$PREFIX_DIR/bin/chromium-browser" "$PREFIX_DIR/bin/chromium" "$PREFIX_DIR/lib/chromium/chrome"; do
+SELF_REAL="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+for cand in "$PREFIX_DIR/lib/chromium/chrome" "$PREFIX_DIR/bin/chromium-browser" "$PREFIX_DIR/bin/chromium"; do
   if [ -x "$cand" ]; then
-    REAL_BIN="$cand"
-    break
+    CAND_REAL="$(readlink -f "$cand" 2>/dev/null || printf '%s' "$cand")"
+    if [ "$CAND_REAL" != "$SELF_REAL" ]; then
+      REAL_BIN="$cand"
+      break
+    fi
   fi
 done
 
