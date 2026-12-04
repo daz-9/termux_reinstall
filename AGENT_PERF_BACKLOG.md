@@ -1,0 +1,49 @@
+# GUI Performance Architecture & Backlog for Agents
+
+> Target environment: Termux ARM64 on Android 16 (Mali-G68 MC5, PanVK + Zink, `2560×1600`, `QT_QUICK_BACKEND=software` Quickshell).
+
+## 1. High-Return Optimizations Already Implemented (Do Not Regress)
+
+| Layer | Implemented Fix | Why It Matters |
+| --- | --- | --- |
+| **SceneFX & `wlroots`** | Damage-clipped `glReadPixels` + **`GL_PACK_ROW_LENGTH_NV` (`0x0D02`) direct-SHM readback** (`0001-fx-renderer-data-ptr-zink.patch`, `0007-gles2-data-ptr-zink.patch`) | Partial-screen updates (such as the `844×1512` left drawer) write directly into `wlr_shm_buffer` without `malloc`/`mmap`/`munmap` (`5.1 MB` Scudo page-fault storm eliminated) or per-row `memcpy`. Uses a persistent `readback_scratch` fallback on GLES2-only drivers. |
+| **SceneFX** | Lazy offscreen blur FBOs (`scenefx/types/scene/wlr_scene.c`) & effects stripped to `corner_radius 24` in `dotfiles/wayland/swayfx/config` | Avoids `2560×1600` multi-pass Kawase blur FBO allocations and fragment passes while keeping rounded corners GPU-accelerated. |
+| **Quickshell Drawers** | `Theme.colPopupBase = "#1e1e2e"` (opaque) + `layer.enabled: true` (`QSGSoftwareLayer`) on `drawerBg`, `notifsBg`, `menuCard` | Avoids per-pixel alpha-blending of `1.27M` pixels in CPU software, allows SwayFX to occlusion-cull windows behind open drawers, and caches the drawer tree into a single `QImage` blit during slides. |
+| **Quickshell Popups** | `900 ms` idle `asynchronous: true` `Loader` pre-warm + persistent `Region`-masked `PanelWindow`s (`dismissBackdrop`, `widgetsPopup`, `notifsPopup`) | Eliminates the cold first-open instantiation freeze, Wayland `configure` tear-down/re-creation hitches, and full-screen `16.4 MB` backdrop spikes mid-animation. `dismissBackdrop` only covers `left: 140, top: 76` and excludes `844px` over open drawers. |
+| **Quickshell IPC & Probes** | Zero-fork inline JSON parsing in `swaySub` (`handleSwayEvent`) + `2.2s` background `startupWarmTimer` + persistent `RootProbe` (`qs-native cpu`/`sys-diag`) | Prevents `swaymsg -t get_tree` / `get_workspaces` process storms on every window title change (`nvim`, `foot`, Firefox) and zero-forks kernel CPU/GPU/battery reads via `su` when rooted. |
+| **Root Scheduler** | `apply_root_boost()` in `dotfiles/wayland/start-wayland.sh` (`cpu4–7` big cores `0xf0`, `nice -10`, `sched_util_min = 160`, `oom_score_adj -500`) | Prevents LITTLE-core scheduling and idle-to-burst DVFS ramp stalls across `com.termux.x11`, `swayfx`, and `quickshell`. |
+
+---
+
+## 2. Lesser / Diminishing-Return Bottlenecks (Backlog)
+
+These items are **verified bottlenecks** with smaller per-frame impact than the items above, queued here so future agents know what remains worth tackling next—and what **not** to waste time on.
+
+### B1. Remaining Python Helper Subprocesses (`~300–900 ms` burst CPU spikes)
+- **Where:** `dotfiles/quickshell/components/WidgetHub.qml` + `daemons/scripts/quickshell/{android_status.py,wifi.py,notifications.py,weather.py}`.
+- **Issue:** Opening Widgets (`openRefreshTimer` at `260 ms` when stale), toggling Notifications (`notifProc`), scanning Wi-Fi (`wifiScanProc`), or toggling DND spawns `python3` interpreters (`~400–900 ms` total CPU startup + `rish` JVM startup).
+- **Action:** Port `android_status.py`, `wifi.py`, and `notifications.py` queries/actions into `daemons/native/qs_native.c` reusing `RootProbe` (when rooted) and `RishPipe` (`<5 ms`, zero `python3` forks). Keep `weather.py` on its long background interval (`20 min`) since Open-Meteo is network-bound anyway.
+
+### B2. Event-Driven PulseAudio Watcher Without Extra `pactl` Forks
+- **Where:** `dotfiles/quickshell/wayland.qml` & `dotfiles/quickshell/shell.qml` (`audioPollProc` / `pactlSubProc`).
+- **Issue:** Every sink event from `pactl subscribe` (and every `+`/`-`/Mute dock tap) runs `sh -c "pactl get-sink-volume ...; pactl get-sink-mute ..."` (spawning 3 short-lived processes).
+- **Action:** Add a `qs-native audio-stream` subcommand using `libpulse` (`pa_mainloop` + `pa_context_subscribe_cb` + `pa_context_get_sink_info_by_name`) or a single persistent `pactl` wrapper outputting one JSON line per change.
+
+### B3. Multi-Rect Damage Readback in `scenefx` & `wlroots`
+- **Where:** `patches/scenefx/0001-fx-renderer-data-ptr-zink.patch` (`fx_pass.c`) and `patches/wlroots/0007-gles2-data-ptr-zink.patch` (`pass.c`).
+- **Issue:** `pass_mark_dirty()` tracks a single axis-aligned bounding box (`dirty_x1..dirty_x2`, `dirty_y1..dirty_y2`). If two small regions update in the same frame at opposite corners (e.g., top-right clock tick in topbar + left dock workspace indicator), the bounding box expands to nearly `2560×1600` (`16.4 MB` `glReadPixels`).
+- **Action:** Replace the single bbox with a small fixed array of up to `4–8` disjoint rects (using `pixman_region32_t` if `#rects <= 8`, falling back to extents if `> 8`) and issue `glReadPixels` with `GL_PACK_ROW_LENGTH_NV` per rect.
+
+### B4. Minor QML Layout & Compositor Shader Trims
+- **Hidden measure tree (`AndroidStatusCard.qml` lines 18–32):** `androidBaseMeasure` maintains an invisible `Column` + `RowLayout` only to compute `baseHeight`. Replace with a direct arithmetic binding to remove ~5 redundant QML item allocations and layout passes.
+- **Calendar cell `MouseArea` count (`CalendarCard.qml`):** 42 day cells each allocate a `Rectangle` + `Text` + `MouseArea` + indicator dot. Switching to a single grid `TapHandler`/`MouseArea` with `(x / cellW, y / cellH)` hit-testing trims ~41 QML `MouseArea` objects.
+- **Unconditional `corner_radius 24` shader (`dotfiles/wayland/swayfx/config`):** If single-window workspaces without gaps are ever used, switching `smart_corner_radius` from `disable` to `enable` lets SceneFX skip the rounded-corner fragment shader on fullscreen-single windows. (With `gaps inner 12`, tiled windows still show rounded corners.)
+
+---
+
+## 3. Architectural Boundaries (Known Dead Ends — Do Not Re-Try)
+
+- **Do NOT disable `WLR_GLES2_NO_DMABUF=1` on Mali PanVK:** Android/Termux lacks a `/dev/dri/renderD128` DRM node (`PanVK` wraps Android `AHardwareBuffer`), so `eglDupNativeFenceFDANDROID` fails (`errno` / crash) when exporting DMA-BUFs across Zink→wlroots.
+- **Do NOT move PanVK to "kernel space":** Vulkan drivers (`PanVK` / `turnip` / `radv`) are inherently userspace ICDs on top of kernel DRM (`panthor` / ARM `mali_kbase`). Only the kernel GPU scheduler lives in kernel space.
+- **Do NOT run Quickshell with Zink / VirGL (`QT_QUICK_BACKEND=rhi`):** `QT_QUICK_BACKEND=software` (with `QSGSoftwareLayer` caching on sliding drawers) starts faster (`~0.35s` Quickshell vs `~1.8s`+), uses far less RAM, and avoids spinning up a second LLVM/Zink Vulkan context inside the shell.
+- **Always copy-not-symlink & deploy via `configure.py`:** Never hand-edit `~/.config/`, `~/.local/bin/qs-native`, or `~/start-wayland.sh` without editing `termux_reinstall/` first and running `python3 configure.py --wayland --x11`.

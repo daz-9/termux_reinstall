@@ -12,7 +12,7 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `labwc
 | :--- | :--- | :--- |
 | `base` | `#1e1e2e` | Opaque background (Polybar, Rofi, terminal, `touchdot` dark text) |
 | `base-glass` | `rgba(30, 30, 46, 0.90)` / `#e61e1e2e` | Left dock container (`Theme.colBase`) |
-| `popup-glass` | `rgba(30, 30, 46, 0.95)` / `#f21e1e2e` | Floating popups (`Theme.colPopupBase`) |
+| `popup-glass` | `#1e1e2e` | Opaque floating drawers & card control fill (`Theme.colPopupBase` — matches `base` to avoid CPU software alpha-blend and allow compositor occlusion culling) |
 | `surface` | `#313244` | Pill/button resting fill, occupied workspace, borders, input bars |
 | `surface1` | `#45475a` | Dividers, separators, inactive/occupied borders |
 | `text` | `#cdd6f4` | Primary text and neutral icons |
@@ -97,3 +97,4 @@ Termux:X11 is configured in **Touchscreen mode** (direct touch input rather than
   - Query Android services (MediaSession, Focus/DND, Calendar) via the hardened `~/.local/bin/rish` / persistent `RishPipe` in `qs-native media-stream` (keeping `rish-shizuku.dex` chmod `0400` for Android 14+).
 - **Hotkeys (`sxhkd 0.6.3`):** Never combine `{alt,super}` with a second `{...}` brace group when the command also expands `{...}`—keep separate `alt + ...` and `super + ...` stanzas.
 - **Safe X11 verification:** Test GUI changes headlessly on `DISPLAY=:9` (`termux-x11 :9` without `am start`) and kill all `:9` processes/sockets afterward so the foreground Android screen is never hijacked.
+- **Performance architecture & backlog:** See [AGENT_PERF_BACKLOG.md](AGENT_PERF_BACKLOG.md) for the implemented fast paths (never regress them) and remaining low-priority optimization backlog items.

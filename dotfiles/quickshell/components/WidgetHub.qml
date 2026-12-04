@@ -101,7 +101,7 @@ Scope {
 
     Timer {
         id: openRefreshTimer
-        interval: 210
+        interval: 260
         repeat: false
         onTriggered: {
             if (!hub.widgetsOpen) return;
@@ -110,6 +110,20 @@ Scope {
             hub.refreshMedia();
             hub.refreshFocus();
             hub.rebuildCalendarGrid(false);
+            hub.queryCalendarMonthIfStale(hub.calViewYear, hub.calViewMonth);
+            hub.refreshWeatherIfStale();
+        }
+    }
+
+    Timer {
+        id: startupWarmTimer
+        interval: 2200
+        running: true
+        repeat: false
+        onTriggered: {
+            hub.rebuildCalendarGrid(false);
+            hub.refreshAndroidStatusIfStale();
+            hub.refreshWifiIfStale();
             hub.queryCalendarMonthIfStale(hub.calViewYear, hub.calViewMonth);
             hub.refreshWeatherIfStale();
         }
@@ -155,7 +169,7 @@ Scope {
 
     function refreshAndroidStatusIfStale() {
         const now = Date.now();
-        if (hub._lastAndroidMs === 0 || (now - hub._lastAndroidMs) > 60000) {
+        if (hub._lastAndroidMs === 0 || (now - hub._lastAndroidMs) > 180000) {
             hub.refreshAndroidStatus();
         }
     }
@@ -183,7 +197,7 @@ Scope {
 
     function refreshWifiIfStale() {
         const now = Date.now();
-        if (hub._lastWifiMs === 0 || (now - hub._lastWifiMs) > 15000) {
+        if (hub._lastWifiMs === 0 || (now - hub._lastWifiMs) > 45000) {
             hub.refreshWifi();
         }
     }

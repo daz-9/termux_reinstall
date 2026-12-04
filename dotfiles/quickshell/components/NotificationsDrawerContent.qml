@@ -24,6 +24,7 @@ Item {
         color: Theme.colPopupBase
         border.color: Theme.colSurface1
         border.width: 2
+        layer.enabled: true
 
         Behavior on x {
             enabled: !notifsDrag.active

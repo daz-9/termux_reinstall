@@ -22,6 +22,7 @@ ShellRoot {
     property int volumePct: 50
     property bool muted: false
     property int cpuPct: 0
+    property int gpuPct: -1
     property string memUsed: "0.0"
     property string memTotal: "0.0"
     property int memPct: 0
@@ -47,6 +48,7 @@ ShellRoot {
     property bool notifsOpen: false
     property bool notifsActive: false
     property bool notifsEverOpened: false
+    property bool drawersPrewarmed: false
     property bool backdropActive: false
     readonly property alias hub: widgetHub
 
@@ -99,6 +101,33 @@ ShellRoot {
         return "";
     }
 
+    function handleSwayEvent(line) {
+        try {
+            const ev = JSON.parse(line);
+            if (!ev) return;
+            if (ev.container && !ev.current) {
+                const c = ev.container;
+                if (ev.change === "focus" || (ev.change === "title" && c.focused)) {
+                    const t = (c.name && String(c.name).length > 0) ? String(c.name) : "Ready";
+                    root.swayFocusedTitle = t;
+                }
+                if (ev.change === "close") {
+                    root.refreshSwayWorkspaces();
+                } else if (ev.change === "new" || ev.change === "move" || ev.change === "urgent") {
+                    if (!swayWsPoll.running) swayWsPoll.running = true;
+                }
+            } else if (ev.current) {
+                if (ev.change === "focus") {
+                    const t = root.findFocusedTitle(ev.current);
+                    root.swayFocusedTitle = t.length > 0 ? t : "Ready";
+                }
+                if (!swayWsPoll.running) swayWsPoll.running = true;
+            }
+        } catch (e) {
+            root.refreshSwayWorkspaces();
+        }
+    }
+
     function toggleWidgets() {
         if (root.widgetsOpen) {
             closeWidgets();
@@ -106,17 +135,17 @@ ShellRoot {
             closeSession();
             closeNotifications();
             widgetsCloseTimer.stop();
+            if (widgetsLoader.status !== Loader.Ready) widgetsLoader.asynchronous = false;
             root.widgetsEverOpened = true;
             root.widgetsActive = true;
             root.widgetsOpen = true;
-            backdropShowTimer.restart();
+            root.backdropActive = true;
             hub.onWidgetsOpened();
         }
     }
 
     function closeWidgets() {
         if (!root.widgetsOpen && !root.widgetsActive) return;
-        backdropShowTimer.stop();
         root.widgetsOpen = false;
         widgetsCloseTimer.restart();
     }
@@ -128,17 +157,17 @@ ShellRoot {
             closeSession();
             closeWidgets();
             notifsCloseTimer.stop();
+            if (notifsLoader.status !== Loader.Ready) notifsLoader.asynchronous = false;
             root.notifsEverOpened = true;
             root.notifsActive = true;
             root.notifsOpen = true;
-            backdropShowTimer.restart();
+            root.backdropActive = true;
             hub.onNotifsOpened();
         }
     }
 
     function closeNotifications() {
         if (!root.notifsOpen && !root.notifsActive) return;
-        backdropShowTimer.stop();
         root.notifsOpen = false;
         notifsCloseTimer.restart();
     }
@@ -152,13 +181,12 @@ ShellRoot {
             sessionCloseTimer.stop();
             root.sessionActive = true;
             root.sessionOpen = true;
-            backdropShowTimer.restart();
+            root.backdropActive = true;
         }
     }
 
     function closeSession() {
         if (!root.sessionOpen && !root.sessionActive) return;
-        backdropShowTimer.stop();
         root.sessionOpen = false;
         sessionCloseTimer.restart();
     }
@@ -176,13 +204,14 @@ ShellRoot {
     }
 
     Timer {
-        id: backdropShowTimer
-        interval: 120
+        id: drawerPrewarmTimer
+        interval: 900
+        running: true
         repeat: false
         onTriggered: {
-            if (root.widgetsOpen || root.notifsOpen || root.sessionOpen) {
-                root.backdropActive = true;
-            }
+            root.widgetsEverOpened = true;
+            root.notifsEverOpened = true;
+            root.drawersPrewarmed = true;
         }
     }
 
@@ -246,7 +275,7 @@ ShellRoot {
         command: ["swaymsg", "-t", "subscribe", "-m", "[\"workspace\",\"window\"]"]
         running: root.isSway
         stdout: SplitParser {
-            onRead: _ => root.refreshSwayWorkspaces()
+            onRead: line => root.handleSwayEvent(line)
         }
     }
 
@@ -320,6 +349,7 @@ ShellRoot {
                 try {
                     const d = JSON.parse(line);
                     if (d.cpu !== undefined) root.cpuPct = d.cpu;
+                    if (d.gpu !== undefined) root.gpuPct = d.gpu;
                     if (d.mem_used !== undefined) root.memUsed = String(d.mem_used);
                     if (d.mem_total !== undefined) root.memTotal = String(d.mem_total);
                     if (d.mem_pct !== undefined) root.memPct = d.mem_pct;
@@ -467,6 +497,35 @@ ShellRoot {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.cpuPct + "%"
+                                color: Theme.colText
+                                font.family: Theme.uiFont
+                                font.pixelSize: 15
+                                font.bold: true
+                            }
+                        }
+                    }
+
+                    // GPU % (Mali utilization via root sysfs)
+                    Rectangle {
+                        visible: root.gpuPct >= 0
+                        radius: 12
+                        color: Theme.colSurface
+                        implicitHeight: 36
+                        implicitWidth: gpuRow.implicitWidth + 22
+                        Row {
+                            id: gpuRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "󰢮"
+                                color: root.gpuPct >= 80 ? Theme.colRed : (root.gpuPct >= 50 ? Theme.colPeach : Theme.colBlue)
+                                font.family: Theme.uiFont
+                                font.pixelSize: 16
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.gpuPct + "%"
                                 color: Theme.colText
                                 font.family: Theme.uiFont
                                 font.pixelSize: 15
@@ -645,6 +704,13 @@ ShellRoot {
                         font.bold: true
                     }
                 }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                z: 10
+                enabled: root.widgetsOpen || root.notifsOpen || root.sessionOpen
+                onClicked: root.closeAllMenus()
             }
         }
     }
@@ -989,7 +1055,7 @@ ShellRoot {
         }
     }
 
-    // Native Wayland Outside-Click / Escape Dismiss Backdrop
+    // Native Wayland Outside-Click / Escape Dismiss Backdrop (persistent masked surface after warm-up)
     PanelWindow {
         id: dismissBackdrop
         anchors {
@@ -998,15 +1064,28 @@ ShellRoot {
             top: true
             bottom: true
         }
-        visible: root.backdropActive
+        margins {
+            left: 140
+            top: 76
+        }
+        visible: root.drawersPrewarmed || root.backdropActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        mask: Region { item: root.backdropActive ? backdropHit : backdropEmpty }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closeAllMenus()
+        Item { id: backdropEmpty; width: 0; height: 0 }
+        Item {
+            id: backdropHit
+            x: (root.widgetsActive || root.notifsActive) ? 844 : 0
+            y: 0
+            width: Math.max(0, dismissBackdrop.width - x)
+            height: dismissBackdrop.height
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.closeAllMenus()
+            }
         }
         Shortcut {
             sequence: "Escape"
@@ -1028,14 +1107,20 @@ ShellRoot {
             bottom: 12
         }
         implicitWidth: 844
-        visible: root.widgetsActive
+        visible: (root.drawersPrewarmed && widgetsLoader.status === Loader.Ready) || root.widgetsActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
+        mask: Region { item: root.widgetsActive ? widgetsHit : widgetsEmpty }
+
+        Item { id: widgetsEmpty; width: 0; height: 0 }
+        Item { id: widgetsHit; anchors.fill: parent }
 
         Loader {
+            id: widgetsLoader
             anchors.fill: parent
             active: root.widgetsEverOpened
+            asynchronous: true
             sourceComponent: Component {
                 WidgetsDrawerContent {
                     hub: root.hub
@@ -1060,14 +1145,20 @@ ShellRoot {
             bottom: 12
         }
         implicitWidth: 844
-        visible: root.notifsActive
+        visible: (root.drawersPrewarmed && notifsLoader.status === Loader.Ready) || root.notifsActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
+        mask: Region { item: root.notifsActive ? notifsHit : notifsEmpty }
+
+        Item { id: notifsEmpty; width: 0; height: 0 }
+        Item { id: notifsHit; anchors.fill: parent }
 
         Loader {
+            id: notifsLoader
             anchors.fill: parent
             active: root.notifsEverOpened
+            asynchronous: true
             sourceComponent: Component {
                 NotificationsDrawerContent {
                     hub: root.hub

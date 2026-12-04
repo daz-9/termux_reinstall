@@ -134,8 +134,45 @@ if [ "$BACKEND" = "tgui" ]; then
   fi
 fi
 
+# Optional root Desktop Boost: pin compositor, Quickshell & Termux:X11 to big cores,
+# raise priority (-10), and protect from Android LMKD (oom_score_adj -500).
+apply_root_boost() {
+  command -v su >/dev/null 2>&1 || return 0
+  [ "$(su -c 'id -u' 2>/dev/null || true)" = "0" ] || return 0
+  (
+    sleep 2.5
+    # shellcheck disable=SC2016
+    su -c '
+      max=0
+      for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+        [ -r "$f" ] || continue
+        v=$(cat "$f" 2>/dev/null || echo 0)
+        [ "$v" -gt "$max" ] && max="$v"
+      done
+      mask=0
+      for d in /sys/devices/system/cpu/cpu[0-9]*; do
+        f="$d/cpufreq/cpuinfo_max_freq"
+        [ -r "$f" ] || continue
+        v=$(cat "$f" 2>/dev/null || echo 0)
+        if [ "$v" -eq "$max" ]; then
+          idx="${d##*cpu}"
+          mask=$((mask | (1 << idx)))
+        fi
+      done
+      hex=$(printf "%x" "$mask")
+      for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|labwc|quickshell" 2>/dev/null); do
+        [ "$mask" -gt 0 ] && taskset -ap "$hex" "$p" >/dev/null 2>&1 || true
+        renice -n -10 -p "$p" >/dev/null 2>&1 || true
+        [ -w "/proc/$p/task/$p/sched_util_min" ] && echo 160 > "/proc/$p/task/$p/sched_util_min" 2>/dev/null || true
+        [ -w "/proc/$p/oom_score_adj" ] && echo -500 > "/proc/$p/oom_score_adj" 2>/dev/null || true
+      done
+    ' >/dev/null 2>&1
+  ) &
+}
+
 # Nested Wayland on Termux:X11
 am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity >/dev/null 2>&1 &
+apply_root_boost
 if command -v dbus-launch >/dev/null 2>&1; then
   termux-x11 "$DISPLAY" -xstartup "dbus-launch --exit-with-session $WM_CMD"
 else

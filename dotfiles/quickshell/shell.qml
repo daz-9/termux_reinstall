@@ -64,6 +64,7 @@ ShellRoot {
             closeSession();
             closeNotifications();
             widgetsCloseTimer.stop();
+            if (widgetsLoader.status !== Loader.Ready) widgetsLoader.asynchronous = false;
             root.widgetsEverOpened = true;
             root.widgetsActive = true;
             root.widgetsOpen = true;
@@ -86,6 +87,7 @@ ShellRoot {
             closeSession();
             closeWidgets();
             notifsCloseTimer.stop();
+            if (notifsLoader.status !== Loader.Ready) notifsLoader.asynchronous = false;
             root.notifsEverOpened = true;
             root.notifsActive = true;
             root.notifsOpen = true;
@@ -168,6 +170,17 @@ ShellRoot {
         id: widgetHub
         widgetsOpen: root.widgetsOpen
         notifsOpen: root.notifsOpen
+    }
+
+    Timer {
+        id: drawerPrewarmTimer
+        interval: 900
+        running: true
+        repeat: false
+        onTriggered: {
+            root.widgetsEverOpened = true;
+            root.notifsEverOpened = true;
+        }
     }
 
     Timer {
@@ -611,8 +624,10 @@ ShellRoot {
         color: "transparent"
 
         Loader {
+            id: widgetsLoader
             anchors.fill: parent
             active: root.widgetsEverOpened
+            asynchronous: true
             sourceComponent: Component {
                 WidgetsDrawerContent {
                     hub: root.hub
@@ -635,8 +650,10 @@ ShellRoot {
         color: "transparent"
 
         Loader {
+            id: notifsLoader
             anchors.fill: parent
             active: root.notifsEverOpened
+            asynchronous: true
             sourceComponent: Component {
                 NotificationsDrawerContent {
                     hub: root.hub

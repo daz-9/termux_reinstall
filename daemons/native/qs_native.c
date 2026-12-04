@@ -270,6 +270,194 @@ static bool json_get_str(const char *json, const char *key, char *out, size_t ca
     return true;
 }
 
+/* --- Persistent Root Telemetry Helper (falls back cleanly if unrooted) -- */
+
+typedef struct {
+    pid_t pid;
+    int in_fd;
+    int out_fd;
+    bool active;
+} RootProbe;
+
+typedef struct {
+    bool has_cpu;
+    uint64_t cpu_total;
+    uint64_t cpu_idle;
+    int bat_pct;
+    char bat_status[32];
+    bool has_temp;
+    double temp_c;
+    char watts[24];
+    int gpu_pct;
+} RootSample;
+
+static void root_probe_close(RootProbe *rp) {
+    if (rp->in_fd >= 0) close(rp->in_fd);
+    if (rp->out_fd >= 0) close(rp->out_fd);
+    if (rp->pid > 0) {
+        kill(rp->pid, SIGTERM);
+        waitpid(rp->pid, NULL, WNOHANG);
+    }
+    rp->pid = -1;
+    rp->in_fd = -1;
+    rp->out_fd = -1;
+    rp->active = false;
+}
+
+static bool root_probe_start(RootProbe *rp) {
+    rp->pid = -1;
+    rp->in_fd = -1;
+    rp->out_fd = -1;
+    rp->active = false;
+
+    int in_p[2], out_p[2];
+    if (pipe2(in_p, O_CLOEXEC) != 0) return false;
+    if (pipe2(out_p, O_CLOEXEC) != 0) {
+        close(in_p[0]);
+        close(in_p[1]);
+        return false;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(in_p[0]); close(in_p[1]);
+        close(out_p[0]); close(out_p[1]);
+        return false;
+    }
+    if (pid == 0) {
+        dup2(in_p[0], STDIN_FILENO);
+        dup2(out_p[1], STDOUT_FILENO);
+        close(in_p[0]); close(in_p[1]);
+        close(out_p[0]); close(out_p[1]);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDERR_FILENO);
+            if (devnull > 2) close(devnull);
+        }
+        const char *script =
+            "while IFS= read -r _; do "
+            "c=''; IFS= read -r c < /proc/stat 2>/dev/null; "
+            "cap=''; IFS= read -r cap < /sys/class/power_supply/battery/capacity 2>/dev/null; "
+            "st=''; IFS= read -r st < /sys/class/power_supply/battery/status 2>/dev/null; "
+            "cur=''; IFS= read -r cur < /sys/class/power_supply/battery/current_now 2>/dev/null; "
+            "vol=''; IFS= read -r vol < /sys/class/power_supply/battery/voltage_now 2>/dev/null; "
+            "bt=''; IFS= read -r bt < /sys/class/power_supply/battery/temp 2>/dev/null; "
+            "gpu=''; IFS= read -r gpu < /sys/class/misc/mali0/device/utilization 2>/dev/null; "
+            "printf 'S:%s\\nB:%s|%s|%s|%s|%s|%s\\nE\\n' \"$c\" \"$cap\" \"$st\" \"$cur\" \"$vol\" \"$bt\" \"$gpu\"; "
+            "done";
+        const char *argv[] = { "su", "-c", script, NULL };
+        execvp("su", (char *const *)argv);
+        _exit(127);
+    }
+
+    close(in_p[0]);
+    close(out_p[1]);
+    int fl = fcntl(out_p[0], F_GETFL, 0);
+    if (fl >= 0) fcntl(out_p[0], F_SETFL, fl | O_NONBLOCK);
+    rp->pid = pid;
+    rp->in_fd = in_p[1];
+    rp->out_fd = out_p[0];
+    rp->active = true;
+    return true;
+}
+
+static bool root_probe_sample(RootProbe *rp, RootSample *out) {
+    if (!rp->active) return false;
+    memset(out, 0, sizeof(*out));
+    out->bat_pct = -1;
+    out->gpu_pct = -1;
+    snprintf(out->bat_status, sizeof(out->bat_status), "UNKNOWN");
+
+    if (write(rp->in_fd, "\n", 1) != 1) {
+        root_probe_close(rp);
+        return false;
+    }
+
+    char buf[1024];
+    size_t len = 0;
+    int64_t deadline = mono_ms() + 400;
+    bool got_end = false;
+    while (!got_end) {
+        int64_t left = deadline - mono_ms();
+        if (left <= 0) break;
+        struct pollfd pf = { .fd = rp->out_fd, .events = POLLIN };
+        int rc = poll(&pf, 1, (int)left);
+        if (rc <= 0) {
+            if (rc < 0 && errno == EINTR && g_running) continue;
+            break;
+        }
+        if (pf.revents & (POLLIN | POLLHUP)) {
+            ssize_t r = read(rp->out_fd, buf + len, sizeof(buf) - 1 - len);
+            if (r > 0) {
+                len += (size_t)r;
+                buf[len] = '\0';
+                if ((len >= 2 && strcmp(buf + len - 2, "E\n") == 0) || strstr(buf, "\nE\n")) {
+                    got_end = true;
+                    break;
+                }
+            } else if (r == 0) {
+                root_probe_close(rp);
+                return false;
+            } else if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                root_probe_close(rp);
+                return false;
+            }
+        }
+    }
+    if (!got_end) return false;
+
+    char *sline = strstr(buf, "S:");
+    if (sline) {
+        uint64_t u = 0, ni = 0, sy = 0, id = 0, io = 0, ir = 0, si = 0, st = 0;
+        int n = sscanf(sline + 2, "cpu %llu %llu %llu %llu %llu %llu %llu %llu",
+                       (unsigned long long *)&u, (unsigned long long *)&ni,
+                       (unsigned long long *)&sy, (unsigned long long *)&id,
+                       (unsigned long long *)&io, (unsigned long long *)&ir,
+                       (unsigned long long *)&si, (unsigned long long *)&st);
+        if (n >= 4) {
+            out->cpu_idle = id + io;
+            out->cpu_total = u + ni + sy + id + io + ir + si + st;
+            out->has_cpu = out->cpu_total > 0;
+        }
+    }
+
+    char *bline = strstr(buf, "B:");
+    if (bline) {
+        char *nl = strchr(bline, '\n');
+        if (nl) *nl = '\0';
+        char *p = bline + 2;
+        char *fields[6] = { "", "", "", "", "", "" };
+        for (int i = 0; i < 6 && p; i++) {
+            fields[i] = p;
+            char *sep = strchr(p, '|');
+            if (sep) { *sep = '\0'; p = sep + 1; }
+            else p = NULL;
+        }
+        if (fields[0][0] && isdigit((unsigned char)fields[0][0])) out->bat_pct = atoi(fields[0]);
+        if (fields[1][0]) {
+            size_t i = 0;
+            for (; fields[1][i] && i + 1 < sizeof(out->bat_status); i++) {
+                out->bat_status[i] = (char)toupper((unsigned char)fields[1][i]);
+            }
+            out->bat_status[i] = '\0';
+        }
+        if (fields[2][0] && fields[3][0]) {
+            double ua = strtod(fields[2], NULL);
+            double uv = strtod(fields[3], NULL);
+            double w = (uv / 1000000.0) * (ua / 1000000.0);
+            if (fabs(w) >= 0.1) snprintf(out->watts, sizeof(out->watts), "%+.1fW", w);
+        }
+        if (fields[4][0]) {
+            out->temp_c = floor((strtod(fields[4], NULL) / 10.0) * 10.0 + 0.5) / 10.0;
+            out->has_temp = true;
+        }
+        if (fields[5][0] && isdigit((unsigned char)fields[5][0])) {
+            out->gpu_pct = atoi(fields[5]);
+        }
+    }
+    return out->has_cpu;
+}
+
 /* --- Subcommand: cpu (Polybar) ------------------------------------------- */
 
 static int cmd_cpu(void) {
@@ -278,27 +466,43 @@ static int cmd_cpu(void) {
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     if (ncpu <= 0) ncpu = 1;
 
-    uint64_t j_prev = read_total_jiffies();
+    RootProbe rp;
+    root_probe_start(&rp);
+    RootSample rs0;
+    bool use_root_cpu = root_probe_sample(&rp, &rs0);
+
+    uint64_t j_prev = use_root_cpu ? 0 : read_total_jiffies();
     int64_t t_prev = mono_ms();
     sleep_check_ms(350);
 
     while (g_running) {
-        uint64_t j_now = read_total_jiffies();
-        int64_t t_now = mono_ms();
-        double dt = (double)(t_now - t_prev) / 1000.0;
-        if (dt < 0.05) dt = 0.05;
-        uint64_t dj = (j_now > j_prev) ? (j_now - j_prev) : 0;
-        int pct = (int)llround((((double)dj / (double)clk) / (dt * (double)ncpu)) * 100.0);
+        int pct = 0;
+        RootSample rs;
+        if (use_root_cpu && root_probe_sample(&rp, &rs) && rs.has_cpu) {
+            uint64_t dtot = (rs.cpu_total > rs0.cpu_total) ? (rs.cpu_total - rs0.cpu_total) : 0;
+            uint64_t didl = (rs.cpu_idle > rs0.cpu_idle) ? (rs.cpu_idle - rs0.cpu_idle) : 0;
+            if (dtot > 0) pct = (int)llround((double)(dtot - didl) * 100.0 / (double)dtot);
+            rs0 = rs;
+        } else {
+            use_root_cpu = false;
+            uint64_t j_now = read_total_jiffies();
+            int64_t t_now = mono_ms();
+            double dt = (double)(t_now - t_prev) / 1000.0;
+            if (dt < 0.05) dt = 0.05;
+            uint64_t dj = (j_now > j_prev) ? (j_now - j_prev) : 0;
+            pct = (int)llround((((double)dj / (double)clk) / (dt * (double)ncpu)) * 100.0);
+            j_prev = j_now;
+            t_prev = t_now;
+        }
         if (pct < 0) pct = 0;
         if (pct > 100) pct = 100;
-        j_prev = j_now;
-        t_prev = t_now;
 
         const char *col = pct >= 80 ? "#f38ba8" : (pct >= 50 ? "#fab387" : "#94e2d5");
         printf("%%{F%s}\xef\x92\xbc%%{F-} %d%%\n", col, pct);
         fflush(stdout);
         sleep_check_ms(3000);
     }
+    root_probe_close(&rp);
     return 0;
 }
 
@@ -310,7 +514,12 @@ static int cmd_sys_diag(void) {
     long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
     if (ncpu <= 0) ncpu = 1;
 
-    uint64_t j_prev = read_total_jiffies();
+    RootProbe rp;
+    root_probe_start(&rp);
+    RootSample rs_prev;
+    bool use_root = root_probe_sample(&rp, &rs_prev);
+
+    uint64_t j_prev = use_root ? 0 : read_total_jiffies();
     int64_t t_prev = mono_ms();
 
     int bat_pct = -1;
@@ -318,6 +527,7 @@ static int cmd_sys_diag(void) {
     bool has_temp = false;
     double temp_c = 0.0;
     char watts[24] = "";
+    int gpu_pct = -1;
 
     bool wifi_ok = false;
     int wifi_rate = 0;
@@ -329,47 +539,66 @@ static int cmd_sys_diag(void) {
     char jbuf[8192];
 
     while (g_running) {
-        uint64_t j_now = read_total_jiffies();
-        int64_t t_now = mono_ms();
-        double dt = (double)(t_now - t_prev) / 1000.0;
-        if (dt < 0.05) dt = 0.05;
-        uint64_t dj = (j_now > j_prev) ? (j_now - j_prev) : 0;
-        int cpu_pct = (int)llround((((double)dj / (double)clk) / (dt * (double)ncpu)) * 100.0);
+        int cpu_pct = 0;
+        RootSample rs;
+        if (use_root && root_probe_sample(&rp, &rs) && rs.has_cpu) {
+            uint64_t dtot = (rs.cpu_total > rs_prev.cpu_total) ? (rs.cpu_total - rs_prev.cpu_total) : 0;
+            uint64_t didl = (rs.cpu_idle > rs_prev.cpu_idle) ? (rs.cpu_idle - rs_prev.cpu_idle) : 0;
+            if (dtot > 0) cpu_pct = (int)llround((double)(dtot - didl) * 100.0 / (double)dtot);
+            rs_prev = rs;
+            if (rs.bat_pct >= 0) bat_pct = rs.bat_pct;
+            snprintf(bat_status, sizeof(bat_status), "%s", rs.bat_status);
+            has_temp = rs.has_temp;
+            temp_c = rs.temp_c;
+            snprintf(watts, sizeof(watts), "%s", rs.watts);
+            gpu_pct = rs.gpu_pct;
+        } else {
+            use_root = false;
+            gpu_pct = -1;
+            uint64_t j_now = read_total_jiffies();
+            int64_t t_now = mono_ms();
+            double dt = (double)(t_now - t_prev) / 1000.0;
+            if (dt < 0.05) dt = 0.05;
+            uint64_t dj = (j_now > j_prev) ? (j_now - j_prev) : 0;
+            cpu_pct = (int)llround((((double)dj / (double)clk) / (dt * (double)ncpu)) * 100.0);
+            j_prev = j_now;
+            t_prev = t_now;
+
+            if (tick % 6 == 0) {
+                const char *bat_argv[] = { "termux-battery-status", NULL };
+                if (run_cmd_capture(bat_argv, jbuf, sizeof(jbuf), 2000)) {
+                    double dval = 0.0;
+                    if (json_get_double(jbuf, "percentage", &dval)) bat_pct = (int)dval;
+                    char sbuf[32];
+                    if (json_get_str(jbuf, "status", sbuf, sizeof(sbuf))) {
+                        for (size_t i = 0; sbuf[i] && i + 1 < sizeof(bat_status); i++) {
+                            bat_status[i] = (char)toupper((unsigned char)sbuf[i]);
+                            bat_status[i + 1] = '\0';
+                        }
+                    }
+                    if (json_get_double(jbuf, "temperature", &dval)) {
+                        temp_c = floor(dval * 10.0 + 0.5) / 10.0;
+                        has_temp = true;
+                    }
+                    double mv = 0.0, ua = 0.0;
+                    if (json_get_double(jbuf, "voltage", &mv) && json_get_double(jbuf, "current", &ua)) {
+                        double w = (mv / 1000.0) * (ua / 1000000.0);
+                        if (fabs(w) >= 0.1) snprintf(watts, sizeof(watts), "%+.1fW", w);
+                        else watts[0] = '\0';
+                    } else {
+                        watts[0] = '\0';
+                    }
+                }
+            }
+        }
         if (cpu_pct < 0) cpu_pct = 0;
         if (cpu_pct > 100) cpu_pct = 100;
-        j_prev = j_now;
-        t_prev = t_now;
 
         char mem_used[16], mem_total[16];
         int mem_pct = 0;
         read_mem_info(mem_used, sizeof(mem_used), mem_total, sizeof(mem_total), &mem_pct);
 
         if (tick % 6 == 0) {
-            const char *bat_argv[] = { "termux-battery-status", NULL };
-            if (run_cmd_capture(bat_argv, jbuf, sizeof(jbuf), 2000)) {
-                double dval = 0.0;
-                if (json_get_double(jbuf, "percentage", &dval)) bat_pct = (int)dval;
-                char sbuf[32];
-                if (json_get_str(jbuf, "status", sbuf, sizeof(sbuf))) {
-                    for (size_t i = 0; sbuf[i] && i + 1 < sizeof(bat_status); i++) {
-                        bat_status[i] = (char)toupper((unsigned char)sbuf[i]);
-                        bat_status[i + 1] = '\0';
-                    }
-                }
-                if (json_get_double(jbuf, "temperature", &dval)) {
-                    temp_c = floor(dval * 10.0 + 0.5) / 10.0;
-                    has_temp = true;
-                }
-                double mv = 0.0, ua = 0.0;
-                if (json_get_double(jbuf, "voltage", &mv) && json_get_double(jbuf, "current", &ua)) {
-                    double w = (mv / 1000.0) * (ua / 1000000.0);
-                    if (fabs(w) >= 0.1) snprintf(watts, sizeof(watts), "%+.1fW", w);
-                    else watts[0] = '\0';
-                } else {
-                    watts[0] = '\0';
-                }
-            }
-
             const char *wifi_argv[] = { "termux-wifi-connectioninfo", NULL };
             if (run_cmd_capture(wifi_argv, jbuf, sizeof(jbuf), 2000)) {
                 char st[32] = "";
@@ -384,7 +613,7 @@ static int cmd_sys_diag(void) {
             }
         }
 
-        printf("{\"cpu\":%d,\"mem_used\":", cpu_pct);
+        printf("{\"cpu\":%d,\"gpu\":%d,\"mem_used\":", cpu_pct, gpu_pct);
         json_write_str(stdout, mem_used);
         fputs(",\"mem_total\":", stdout);
         json_write_str(stdout, mem_total);
@@ -403,6 +632,7 @@ static int cmd_sys_diag(void) {
         tick++;
         sleep_check_ms(2000);
     }
+    root_probe_close(&rp);
     return 0;
 }
 

@@ -3,7 +3,7 @@ import QtQuick
 
 QtObject {
     readonly property color colBase: "#e61e1e2e"
-    readonly property color colPopupBase: "#f21e1e2e"
+    readonly property color colPopupBase: "#1e1e2e"
     readonly property color colSurface: "#313244"
     readonly property color colSurface1: "#45475a"
     readonly property color colText: "#cdd6f4"
