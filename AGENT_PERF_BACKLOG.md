@@ -11,6 +11,7 @@
 | **Quickshell Drawers** | `Theme.colPopupBase = "#1e1e2e"` (opaque) + `layer.enabled: true` (`QSGSoftwareLayer`) on `drawerBg`, `notifsBg`, `menuCard` | Avoids per-pixel alpha-blending of `1.27M` pixels in CPU software, allows SwayFX to occlusion-cull windows behind open drawers, and caches the drawer tree into a single `QImage` blit during slides. |
 | **Quickshell Popups** | `900 ms` idle `asynchronous: true` `Loader` pre-warm + persistent `Region`-masked `PanelWindow`s (`dismissBackdrop`, `widgetsPopup`, `notifsPopup`) | Eliminates the cold first-open instantiation freeze, Wayland `configure` tear-down/re-creation hitches, and full-screen `16.4 MB` backdrop spikes mid-animation. `dismissBackdrop` only covers `left: 140, top: 76` and excludes `844px` over open drawers. |
 | **Quickshell IPC & Probes** | Zero-fork inline JSON parsing in `swaySub` (`handleSwayEvent`) + `2.2s` background `startupWarmTimer` + persistent `RootProbe` (`qs-native cpu`/`sys-diag`) | Prevents `swaymsg -t get_tree` / `get_workspaces` process storms on every window title change (`nvim`, `foot`, Firefox) and zero-forks kernel CPU/GPU/battery reads via `su` when rooted. |
+| **Quickshell Helpers** | Rust helper binary `~/.local/bin/qs-native-rs` (`daemons/qs-native-rs`, `513 KB` LTO binary; Python fallback wrapper when `cargo` is absent) | Replaces `python3` spawns for `android-status`, `wifi`, `notifications`, and `weather` with `<2 ms` native startup and 1:1 JSON parity. |
 | **Root Scheduler** | `apply_root_boost()` in `dotfiles/wayland/start-wayland.sh` (`cpu4–7` big cores `0xf0`, `nice -10`, `sched_util_min = 160`, `oom_score_adj -500`) | Prevents LITTLE-core scheduling and idle-to-burst DVFS ramp stalls across `com.termux.x11`, `swayfx`, and `quickshell`. |
 
 ---
@@ -19,10 +20,10 @@
 
 These items are **verified bottlenecks** with smaller per-frame impact than the items above, queued here so future agents know what remains worth tackling next—and what **not** to waste time on.
 
-### B1. Remaining Python Helper Subprocesses (`~300–900 ms` burst CPU spikes)
-- **Where:** `dotfiles/quickshell/components/WidgetHub.qml` + `daemons/scripts/quickshell/{android_status.py,wifi.py,notifications.py,weather.py}`.
-- **Issue:** Opening Widgets (`openRefreshTimer` at `260 ms` when stale), toggling Notifications (`notifProc`), scanning Wi-Fi (`wifiScanProc`), or toggling DND spawns `python3` interpreters (`~400–900 ms` total CPU startup + `rish` JVM startup).
-- **Action:** Port `android_status.py`, `wifi.py`, and `notifications.py` queries/actions into `daemons/native/qs_native.c` reusing `RootProbe` (when rooted) and `RishPipe` (`<5 ms`, zero `python3` forks). Keep `weather.py` on its long background interval (`20 min`) since Open-Meteo is network-bound anyway.
+### B1. Fold One-Shot `rish` / `termux-api` Helper Calls into Persistent Pipe (`~750–900 ms` Android IPC latency)
+- **Where:** `daemons/qs-native-rs/src/{android_status,wifi,notifications}.rs` and `daemons/native/qs_native.c` (`RootProbe` / `RishPipe`).
+- **Issue:** Python startup is now eliminated via `qs-native-rs`, so remaining wall latency (`~770–1140 ms`) on `android-status`, `wifi`, and `notifications` is Android `termux-api` / one-shot `rish` (`app_process` JVM) IPC latency rather than CPU burn.
+- **Action:** Once `media-stream` is ported to `qs-native-rs` (or via a persistent `su`/`RishPipe` daemon), route `dumpsys wifi` / `dumpsys notification` / `shizuku_server` checks over the persistent pipe (`<5 ms` wall latency, zero per-call JVM startup).
 
 ### B2. Event-Driven PulseAudio Watcher Without Extra `pactl` Forks
 - **Where:** `dotfiles/quickshell/wayland.qml` & `dotfiles/quickshell/shell.qml` (`audioPollProc` / `pactlSubProc`).

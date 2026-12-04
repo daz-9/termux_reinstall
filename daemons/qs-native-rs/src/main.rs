@@ -3,6 +3,7 @@ mod notifications;
 mod proc_stats;
 mod rish;
 mod sys_diag;
+mod util;
 mod weather;
 mod wifi;
 mod wl_workspaces;

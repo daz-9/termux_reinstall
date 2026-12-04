@@ -84,6 +84,52 @@ def _build_c_artifact(src_rel: tuple[str, ...], lib_copy_name: str, out_raw: str
         failures.append(f"building {out_raw}")
 
 
+def _build_rust_helpers(out_raw: str = "~/.local/bin/qs-native-rs") -> None:
+    """Build daemons/qs-native-rs with cargo, or install a Python fallback wrapper when cargo is absent."""
+    out_path = os.path.expanduser(out_raw)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    crate_dir = _asset_path("daemons", "qs-native-rs")
+    manifest = os.path.join(crate_dir, "Cargo.toml")
+    built_bin = os.path.join(crate_dir, "target", "release", "qs-native")
+
+    if shutil.which("cargo") and os.path.isfile(manifest):
+        try:
+            subprocess.run(
+                ["cargo", "build", "--release", "--manifest-path", manifest],
+                check=True,
+            )
+            if os.path.islink(out_path):
+                os.unlink(out_path)
+            shutil.copyfile(built_bin, out_path)
+            os.chmod(out_path, 0o755)
+            print(f"[+] built {out_raw} (Rust)")
+            return
+        except (OSError, subprocess.CalledProcessError) as e:
+            print(f"[!] cargo build for {out_raw} failed ({e}); installing Python fallback wrapper")
+
+    wrapper = """#!/bin/sh
+cmd="$1"; shift
+scripts="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/scripts"
+case "$cmd" in
+  android-status) exec python3 "$scripts/android_status.py" "$@" ;;
+  wifi)           exec python3 "$scripts/wifi.py" "$@" ;;
+  notifications)  exec python3 "$scripts/notifications.py" "$@" ;;
+  weather)        exec python3 "$scripts/weather.py" "$@" ;;
+  *) echo "qs-native-rs wrapper: unknown subcommand '$cmd'" >&2; exit 2 ;;
+esac
+"""
+    try:
+        if os.path.islink(out_path):
+            os.unlink(out_path)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(wrapper)
+        os.chmod(out_path, 0o755)
+        print(f"[+] wrote {out_raw} (Python fallback wrapper)")
+    except OSError as e:
+        print(f"[-] writing {out_raw} failed: {e}")
+        failures.append(f"writing {out_raw}")
+
+
 def print_summary():
     """Print a final report of any steps that failed during configuration."""
     if not failures:
@@ -810,6 +856,7 @@ def _configure_gui_common() -> None:
     _install_nerd_font_gui()
     _install_touch_cursor_theme()
     _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
+    _build_rust_helpers("~/.local/bin/qs-native-rs")
     configure_rish()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")

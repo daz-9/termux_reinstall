@@ -159,12 +159,12 @@ Scope {
             if (hub.notifItems[i].key !== key) next.push(hub.notifItems[i]);
         }
         hub.notifItems = next;
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/notifications.py", "snooze", key]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "snooze", key]);
     }
 
     function openNotificationApp(pkg) {
         if (!pkg) return;
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/notifications.py", "open", pkg]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "open", pkg]);
     }
 
     function refreshAndroidStatusIfStale() {
@@ -188,11 +188,11 @@ Scope {
     }
 
     function openShizukuApp() {
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/android_status.py", "open-shizuku"]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "open-shizuku"]);
     }
 
     function openDevSettings() {
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/android_status.py", "dev-settings"]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "dev-settings"]);
     }
 
     function refreshWifiIfStale() {
@@ -214,12 +214,12 @@ Scope {
         const target = hub.wifiEnabled ? "off" : "on";
         hub.wifiEnabled = !hub.wifiEnabled;
         if (!hub.wifiEnabled) hub.wifiOk = false;
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "toggle", target]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "toggle", target]);
         wifiDelayTimer.restart();
     }
 
     function openWifiSettings() {
-        Quickshell.execDetached(["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "settings"]);
+        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "settings"]);
     }
 
     function scanWifiIfStale() {
@@ -234,8 +234,8 @@ Scope {
             hub._lastWifiScanMs = Date.now();
             hub.wifiScanning = true;
             wifiScanProc.command = rescan
-                ? ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "scan", "--rescan"]
-                : ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "scan"];
+                ? [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan", "--rescan"]
+                : [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan"];
             wifiScanProc.running = true;
         }
     }
@@ -244,8 +244,8 @@ Scope {
         if (!net) return;
         if (!net.secure) {
             Quickshell.execDetached([
-                "python3",
-                Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py",
+                Quickshell.env("HOME") + "/.local/bin/qs-native-rs",
+                "wifi",
                 "connect",
                 String(net.ssid || ""),
                 String(net.sec_type || "open")
@@ -543,7 +543,7 @@ Scope {
 
     Process {
         id: notifProc
-        command: ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/notifications.py", "list"]
+        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "list"]
         running: false
         onRunningChanged: {
             if (!running) hub.notifProbing = false;
@@ -561,7 +561,7 @@ Scope {
 
     Process {
         id: androidStatusProc
-        command: ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/android_status.py"]
+        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "probe"]
         running: false
         onRunningChanged: {
             if (!running) hub.androidProbing = false;
@@ -598,7 +598,7 @@ Scope {
 
     Process {
         id: wifiScanProc
-        command: ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "scan"]
+        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan"]
         running: false
         onRunningChanged: {
             if (!running) hub.wifiScanning = false;
@@ -635,7 +635,7 @@ Scope {
 
     Process {
         id: weatherProc
-        command: ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/weather.py"]
+        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "weather"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -655,7 +655,7 @@ Scope {
 
     Process {
         id: wifiStatusProc
-        command: ["python3", Quickshell.env("HOME") + "/.config/quickshell/scripts/wifi.py", "status"]
+        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "status"]
         running: false
         onRunningChanged: {
             if (!running) hub.wifiProbing = false;
