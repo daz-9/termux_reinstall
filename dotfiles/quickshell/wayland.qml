@@ -217,7 +217,7 @@ ShellRoot {
 
     Timer {
         id: widgetsCloseTimer
-        interval: 120
+        interval: 190
         repeat: false
         onTriggered: {
             if (!root.widgetsOpen) {
@@ -229,7 +229,7 @@ ShellRoot {
 
     Timer {
         id: notifsCloseTimer
-        interval: 120
+        interval: 190
         repeat: false
         onTriggered: {
             if (!root.notifsOpen) {
@@ -241,7 +241,7 @@ ShellRoot {
 
     Timer {
         id: sessionCloseTimer
-        interval: 150
+        interval: 190
         repeat: false
         onTriggered: {
             if (!root.sessionOpen) {

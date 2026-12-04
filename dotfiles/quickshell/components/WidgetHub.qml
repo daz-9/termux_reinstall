@@ -101,7 +101,7 @@ Scope {
 
     Timer {
         id: openRefreshTimer
-        interval: 260
+        interval: 280
         repeat: false
         onTriggered: {
             if (!hub.widgetsOpen) return;
@@ -532,7 +532,7 @@ Scope {
 
     Timer {
         id: notifOpenRefreshTimer
-        interval: 160
+        interval: 220
         repeat: false
         onTriggered: {
             if (!hub.notifsOpen) return;

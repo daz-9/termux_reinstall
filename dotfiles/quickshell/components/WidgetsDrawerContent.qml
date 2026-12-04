@@ -42,7 +42,7 @@ Item {
 
         Behavior on x {
             enabled: !drawerDrag.active
-            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
         }
 
         DragHandler {
@@ -229,7 +229,7 @@ Item {
                     ]
 
                     transitions: Transition {
-                        NumberAnimation { properties: "x,y,width,height"; duration: 100; easing.type: Easing.OutCubic }
+                        NumberAnimation { properties: "x,y,width,height"; duration: 160; easing.type: Easing.OutCubic }
                     }
                 }
 
@@ -278,7 +278,7 @@ Item {
                     ]
 
                     transitions: Transition {
-                        NumberAnimation { properties: "x,y,width,height"; duration: 100; easing.type: Easing.OutCubic }
+                        NumberAnimation { properties: "x,y,width,height"; duration: 160; easing.type: Easing.OutCubic }
                     }
                 }
             }

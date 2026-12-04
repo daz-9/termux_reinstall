@@ -28,7 +28,7 @@ Item {
 
         Behavior on y {
             enabled: !sessionDrag.active
-            NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
         }
 
         DragHandler {

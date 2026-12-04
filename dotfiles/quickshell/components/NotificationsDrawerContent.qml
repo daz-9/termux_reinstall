@@ -28,7 +28,7 @@ Item {
 
         Behavior on x {
             enabled: !notifsDrag.active
-            NumberAnimation { duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
         }
 
         DragHandler {
