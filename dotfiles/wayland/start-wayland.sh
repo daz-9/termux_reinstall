@@ -38,7 +38,31 @@ kill_procs() {
   done
 }
 
+MALI_STATE="$XDG_RUNTIME_DIR/.mali_dvfs_orig"
+
+restore_root_boost() {
+  [ -r "$MALI_STATE" ] || return 0
+  command -v su >/dev/null 2>&1 || { rm -f "$MALI_STATE"; return 0; }
+  local orig_hl="" orig_ps=""
+  # shellcheck disable=SC1090
+  . "$MALI_STATE" 2>/dev/null || true
+  rm -f "$MALI_STATE"
+  case "$orig_hl" in
+    ''|*[!0-9]*) orig_hl="" ;;
+  esac
+  case "$orig_ps" in
+    ''|*[!0-9]*) orig_ps="" ;;
+  esac
+  if [ -n "$orig_hl" ] || [ -n "$orig_ps" ]; then
+    su -c "
+      [ -n '$orig_hl' ] && [ -w /sys/class/misc/mali0/device/highspeed_load ] && echo '$orig_hl' > /sys/class/misc/mali0/device/highspeed_load 2>/dev/null || true
+      [ -n '$orig_ps' ] && [ -w /sys/class/misc/mali0/device/polling_speed ] && echo '$orig_ps' > /sys/class/misc/mali0/device/polling_speed 2>/dev/null || true
+    " >/dev/null 2>&1 || true
+  fi
+}
+
 cleanup() {
+  restore_root_boost
   kill_procs quickshell qs-native swaybg swayfx sway labwc Xwayland polybar sxhkd bspwm termux-x11
   rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
 }
@@ -134,11 +158,20 @@ if [ "$BACKEND" = "tgui" ]; then
   fi
 fi
 
-# Optional root Desktop Boost: pin compositor, Quickshell & Termux:X11 to big cores,
-# raise priority (-10), and protect from Android LMKD (oom_score_adj -500).
+# Optional root Desktop Boost: place GUI stack in Android top-app cgroups, pin to big cores,
+# run compositor/Termux:X11 at low SCHED_FIFO (+RESET_ON_FORK), raise nice/uclamp/OOM guard,
+# and tune Mali DVFS hysteresis (restored on exit).
 apply_root_boost() {
   command -v su >/dev/null 2>&1 || return 0
   [ "$(su -c 'id -u' 2>/dev/null || true)" = "0" ] || return 0
+  if [ ! -f "$MALI_STATE" ]; then
+    local hl="" ps=""
+    hl="$(su -c 'cat /sys/class/misc/mali0/device/highspeed_load 2>/dev/null || true' 2>/dev/null | tr -dc '0-9')"
+    ps="$(su -c 'cat /sys/class/misc/mali0/device/polling_speed 2>/dev/null || true' 2>/dev/null | tr -dc '0-9')"
+    if [ -n "$hl" ] || [ -n "$ps" ]; then
+      printf 'orig_hl=%s\norig_ps=%s\n' "$hl" "$ps" > "$MALI_STATE" 2>/dev/null || true
+    fi
+  fi
   (
     sleep 2.5
     # shellcheck disable=SC2016
@@ -161,11 +194,20 @@ apply_root_boost() {
       done
       hex=$(printf "%x" "$mask")
       for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|labwc|quickshell" 2>/dev/null); do
+        [ -w /dev/cpuctl/top-app/cgroup.procs ] && echo "$p" > /dev/cpuctl/top-app/cgroup.procs 2>/dev/null || true
+        [ -w /dev/cpuset/top-app/cgroup.procs ] && echo "$p" > /dev/cpuset/top-app/cgroup.procs 2>/dev/null || true
         [ "$mask" -gt 0 ] && taskset -ap "$hex" "$p" >/dev/null 2>&1 || true
         renice -n -10 -p "$p" >/dev/null 2>&1 || true
         [ -w "/proc/$p/task/$p/sched_util_min" ] && echo 160 > "/proc/$p/task/$p/sched_util_min" 2>/dev/null || true
         [ -w "/proc/$p/oom_score_adj" ] && echo -500 > "/proc/$p/oom_score_adj" 2>/dev/null || true
       done
+      if [ -x /data/data/com.termux/files/usr/bin/chrt ]; then
+        for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|labwc" 2>/dev/null); do
+          /data/data/com.termux/files/usr/bin/chrt -f -R -p 1 "$p" >/dev/null 2>&1 || true
+        done
+      fi
+      [ -w /sys/class/misc/mali0/device/highspeed_load ] && echo 55 > /sys/class/misc/mali0/device/highspeed_load 2>/dev/null || true
+      [ -w /sys/class/misc/mali0/device/polling_speed ] && echo 16 > /sys/class/misc/mali0/device/polling_speed 2>/dev/null || true
     ' >/dev/null 2>&1
   ) &
 }
