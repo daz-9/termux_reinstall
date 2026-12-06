@@ -17,14 +17,16 @@ export WLR_NO_HARDWARE_CURSORS="1"
 BACKEND="x11"
 WM="swayfx"
 USER_RENDERER="${WLR_RENDERER:-}"
+NATIVE_EGL="${SWAYFX_NATIVE_EGL:-0}"
 for arg in "$@"; do
   case "$arg" in
-    --tgui) BACKEND="tgui" ;;
-    --x11)  BACKEND="x11" ;;
+    --tgui)       BACKEND="tgui" ;;
+    --native-egl|--tgui-egl) BACKEND="tgui"; NATIVE_EGL="1" ;;
+    --x11)        BACKEND="x11"; NATIVE_EGL="0" ;;
     --renderer=*) USER_RENDERER="${arg#--renderer=}" ;;
     swayfx|sway|labwc) WM="$arg" ;;
     -h|--help)
-      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--x11|--tgui] [--renderer=pixman|gles2|vulkan]"
+      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--x11|--tgui|--native-egl] [--renderer=pixman|gles2|vulkan]"
       exit 0
       ;;
   esac
@@ -110,7 +112,22 @@ else
   export WLR_RENDERER="pixman"
 fi
 
-if [ "$WM" = "swayfx" ] || [ "$WLR_RENDERER" = "gles2" ]; then
+if [ "$NATIVE_EGL" = "1" ]; then
+  if [ ! -r /system/lib64/libEGL.so ] || [ ! -r /system/lib64/libGLESv2.so ]; then
+    echo "[!] --native-egl: /system/lib64/lib{EGL,GLESv2}.so unavailable; falling back to standard --tgui" >&2
+    NATIVE_EGL="0"
+  elif [ "${SWAYFX_NATIVE_EGL_FORCE:-0}" != "1" ] && ! grep -aq "SWAYFX_NATIVE_EGL" "$HOME/.local/lib"/libwlroots*.so* 2>/dev/null; then
+    echo "[!] --native-egl: Path 2A runtime not built in ~/.local/lib yet (see PATH_2A_NATIVE_EGL_PLAN.md); falling back to standard --tgui" >&2
+    NATIVE_EGL="0"
+  fi
+fi
+
+if [ "$NATIVE_EGL" = "1" ]; then
+  export SWAYFX_NATIVE_EGL="1"
+  export WLR_RENDERER="gles2"
+  unset GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
+  export WLR_GLES2_NO_DMABUF="0"
+elif [ "$WM" = "swayfx" ] || [ "$WLR_RENDERER" = "gles2" ]; then
   export GALLIUM_DRIVER="zink"
   export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$PREFIX/share/vulkan/icd.d/panfrost_icd.aarch64.json}"
   export VK_ICD_FILENAMES="$VK_DRIVER_FILES"

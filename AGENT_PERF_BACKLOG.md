@@ -1,6 +1,8 @@
 # GUI Performance Architecture & Backlog for Agents
 
 > Target environment: Termux ARM64 on Android 16 (Mali-G68 MC5, PanVK + Zink, `2560×1600`, `QT_QUICK_BACKEND=software` Quickshell).
+>
+> **Active Architecture Track:** See [PATH_2A_NATIVE_EGL_PLAN.md](PATH_2A_NATIVE_EGL_PLAN.md) for the opt-in Path 2A (`--native-egl` / `termux-gui` + Android `libEGL.so` + `AHardwareBuffer` zero-copy) plan.
 
 ## 1. High-Return Optimizations Already Implemented (Do Not Regress)
 
