@@ -2,13 +2,14 @@
 
 > Target environment: Termux ARM64 on Android 16 (Mali-G68 MC5, PanVK + Zink, `2560×1600`, `QT_QUICK_BACKEND=software` Quickshell).
 >
-> **Active Architecture Track:** See [PATH_2A_NATIVE_EGL_PLAN.md](PATH_2A_NATIVE_EGL_PLAN.md) for the opt-in Path 2A (`--native-egl` / `termux-gui` + Android `libEGL.so` + `AHardwareBuffer` zero-copy) plan.
+> **Active Architecture:** See [docs/ARCHITECTURE.md](../ARCHITECTURE.md) for the default `--native-egl` (`Termux:GUI` + isolated Android vendor `libEGL.so` + zero-copy `AHardwareBuffer` + `EGL_ANDROID_native_fence_sync`) stack, env vars, and verification tools.
 
 ## 1. High-Return Optimizations Already Implemented (Do Not Regress)
 
 | Layer | Implemented Fix | Why It Matters |
 | --- | --- | --- |
-| **SceneFX & `wlroots`** | Damage-clipped `glReadPixels` + **`GL_PACK_ROW_LENGTH_NV` (`0x0D02`) direct-SHM readback** (`0001-fx-renderer-data-ptr-zink.patch`, `0007-gles2-data-ptr-zink.patch`) | Partial-screen updates (such as the `844×1512` left drawer) write directly into `wlr_shm_buffer` without `malloc`/`mmap`/`munmap` (`5.1 MB` Scudo page-fault storm eliminated) or per-row `memcpy`. Uses a persistent `readback_scratch` fallback on GLES2-only drivers. |
+| **Compositor (`--native-egl`)** | Isolated Android vendor EGL (`~/.local/lib/android-egl/` -> `/system/lib64/lib{EGL,GLESv2}.so`) + zero-copy `AHardwareBuffer` (`TGUI_HARDWARE_BUFFER_CPU_NEVER` + `EGLImageKHR` + `EGL_ANDROID_native_fence_sync`) (`0008-android-native-egl-ahb.patch`, `0002-android-native-egl-ahb.patch`) | Eliminates `GLES2 -> Zink -> PanVK` translation and `glReadPixels` CPU readback completely on `Termux:GUI`, presenting directly to `HardwareBufferSurfaceView` -> `SurfaceFlinger` while keeping child Wayland clients isolated on Termux Mesa/software. |
+| **SceneFX & `wlroots` (`--x11` fallback)** | Damage-clipped `glReadPixels` + **`GL_PACK_ROW_LENGTH_NV` (`0x0D02`) direct-SHM readback** (`0001-fx-renderer-data-ptr-zink.patch`, `0007-gles2-data-ptr-zink.patch`) | Partial-screen updates (such as the `844×1512` left drawer) write directly into `wlr_shm_buffer` without `malloc`/`mmap`/`munmap` (`5.1 MB` Scudo page-fault storm eliminated) or per-row `memcpy`. Uses a persistent `readback_scratch` fallback on GLES2-only drivers. |
 | **SceneFX** | Lazy offscreen blur FBOs (`scenefx/types/scene/wlr_scene.c`) & effects stripped to `corner_radius 24` in `dotfiles/wayland/swayfx/config` | Avoids `2560×1600` multi-pass Kawase blur FBO allocations and fragment passes while keeping rounded corners GPU-accelerated. |
 | **Quickshell Drawers** | `Theme.colPopupBase = "#1e1e2e"` (opaque) + `layer.enabled: true` (`QSGSoftwareLayer`) on `drawerBg`, `notifsBg`, `menuCard` | Avoids per-pixel alpha-blending of `1.27M` pixels in CPU software, allows SwayFX to occlusion-cull windows behind open drawers, and caches the drawer tree into a single `QImage` blit during slides. |
 | **Quickshell Popups** | `900 ms` idle `asynchronous: true` `Loader` pre-warm + persistent `Region`-masked `PanelWindow`s (`dismissBackdrop`, `widgetsPopup`, `notifsPopup`) | Eliminates the cold first-open instantiation freeze, Wayland `configure` tear-down/re-creation hitches, and full-screen `16.4 MB` backdrop spikes mid-animation. `dismissBackdrop` only covers `left: 140, top: 76` and excludes `844px` over open drawers. |
@@ -46,6 +47,7 @@ These items are **verified bottlenecks** with smaller per-frame impact than the 
 
 ## 3. Architectural Boundaries (Known Dead Ends — Do Not Re-Try)
 
+- **Do NOT expose `~/.local/lib/android-egl` to Wayland clients:** Android's `/system/lib64/libEGL.so` lacks `libwayland-egl.so` and `EGL_KHR_platform_wayland`. `LD_LIBRARY_PATH` pointing at `android-egl` must remain strictly scoped to the `swayfx` compositor process and restored before `main()` (via `SWAYFX_ORIG_LD_LIBRARY_PATH` in `tgui_fix.c` and `wlroots/render/egl.c`).
 - **Do NOT disable `WLR_GLES2_NO_DMABUF=1` on Mali PanVK:** Android/Termux lacks a `/dev/dri/renderD128` DRM node (`PanVK` wraps Android `AHardwareBuffer`), so `eglDupNativeFenceFDANDROID` fails (`errno` / crash) when exporting DMA-BUFs across Zink→wlroots.
 - **Do NOT move PanVK to "kernel space":** Vulkan drivers (`PanVK` / `turnip` / `radv`) are inherently userspace ICDs on top of kernel DRM (`panthor` / ARM `mali_kbase`). Only the kernel GPU scheduler lives in kernel space.
 - **Do NOT run Quickshell with Zink / VirGL (`QT_QUICK_BACKEND=rhi`):** `QT_QUICK_BACKEND=software` (with `QSGSoftwareLayer` caching on sliding drawers) starts faster (`~0.35s` Quickshell vs `~1.8s`+), uses far less RAM, and avoids spinning up a second LLVM/Zink Vulkan context inside the shell.

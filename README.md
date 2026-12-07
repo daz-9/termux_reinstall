@@ -16,7 +16,7 @@ termux_reinstall/
 ├── configure.py       # Builds native binaries/cursors, installs PanVK/SwayFX releases, & deploys assets below
 ├── daemons/           # Native C helpers (qs_native.c, tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), Go daemon (qs-native-go), wrappers & scripts
 ├── dotfiles/          # Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway/LabWC), & Quickshell configs
-├── docs/              # Stack architecture notes (ARCHITECTURE.md)
+├── docs/              # Stack architecture notes (ARCHITECTURE.md for --native-egl + Termux:GUI, TERMUX_GUI_WIDGETS.md)
 ├── benchmarks/        # Profiling scripts & recorded results (RESULTS.md)
 └── .github/workflows/ # CI validation & aarch64-linux-android Go cross-compilation
 ```
@@ -26,9 +26,9 @@ termux_reinstall/
 ## 🚀 Install
 
 > [!IMPORTANT]
-> - **Newcomers:** Install the **GitHub release builds** of both [Termux](https://github.com/termux/termux-app/releases) and [Termux:X11](https://github.com/termux/termux-x11/releases) (do **not** use the Google Play Store builds).
+> - **Newcomers:** Install the **GitHub release builds** of [Termux](https://github.com/termux/termux-app/releases), [Termux:GUI](https://github.com/termux/termux-gui/releases) (`0.1.6+`, default Wayland `--native-egl` host), and [Termux:X11](https://github.com/termux/termux-x11/releases) (X11 / legacy `--x11` fallback) — do **not** use the Google Play Store builds.
 > - **Widgets requirement:** **Shizuku** and **Termux:API** (both the Android app and `termux-api` package) are required for the Quickshell widgets (MediaSession, Focus/DND, Calendar & Agenda, Wi-Fi scan/toggle, system diagnostics, and Android Notifications).
-> - **GPU note:** The **PanVK** (`--panvk`) and **SwayFX** (`--swayfx`) options are specific to **ARM Mali GPUs** (tested on Mali-G68 MC5). On Snapdragon/Adreno or other GPUs, skip those two options and use `desktop-wayland sway` (`pixman`) or `desktop` (X11).
+> - **GPU note:** **`--panvk`** (Vulkan/Zink) is specific to **ARM Mali GPUs** (tested on Mali-G68 MC5). By contrast, **`desktop-wayland` (`--native-egl`)** uses Android's own vendor `/system/lib64/lib{EGL,GLESv2}.so` driver for the `swayfx` compositor and does not depend on PanVK; on non-Mali GPUs, skip `--panvk` and either test `--native-egl` with `daemons/native/android_egl_probe.c` or use `desktop-wayland sway` (`pixman`) / `desktop` (X11).
 
 Paste this into a fresh Termux session:
 
@@ -107,30 +107,45 @@ python main.py --setup --configure
 python setup.py --core --wayland                               # or --x11 (or both)
 python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --panvk, --swayfx
 desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
-desktop-wayland [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--renderer=pixman|gles2|vulkan]
+desktop-wayland [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL
 ```
 
 ---
 
-## 🎮 Hardware Acceleration (ARM Mali GPU Specific)
+## 🎮 Hardware Acceleration (`--native-egl` & PanVK)
 
-The **`--panvk`** and **`--swayfx`** configure options are tailored for **ARM Mali GPUs** (Valhall / CSF, tested on **Mali-G68 MC5**) using prebuilt binaries and ICD tooling from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk):
+### Wayland `--native-egl` on Termux:GUI *(default for `desktop-wayland`)*
+
+`desktop-wayland` defaults to **`swayfx` + `Termux:GUI` + `--native-egl`**: the compositor renders directly on Android's vendor `/system/lib64/lib{EGL,GLESv2}.so` into zero-copy `AHardwareBuffer`s (`EGLImageKHR` + `EGL_ANDROID_native_fence_sync`) presented via `Termux:GUI`, with zero `glReadPixels` CPU readback.
+
+* **Isolated loader (compositor-only):** `start-wayland.sh` scopes `~/.local/lib/android-egl/` to `swayfx` alone and restores `LD_LIBRARY_PATH` in constructors before `main()`, so Wayland clients (`foot`, `quickshell`, `firefox`, etc.) stay on Termux's Mesa/software stack (Android's `libEGL.so` has no `wayland-egl`).
+* **Common launch commands:**
+  ```sh
+  desktop-wayland                         # default: swayfx --native-egl (prompts touch vs mouse)
+  desktop-wayland --native-egl --touch    # direct multi-touch (wlr_touch)
+  desktop-wayland --native-egl --mouse    # relative touchpad cursor (wlr_pointer)
+  desktop-wayland --tgui                  # Termux:GUI without native EGL
+  desktop-wayland --x11                   # legacy nested Termux:X11 (Zink/PanVK)
+  ```
+* **Hardware keyboard (root):** Because `Termux:GUI 0.1.6` drops `SurfaceView` physical key events, `configure.py --wayland` builds `~/.local/bin/tgui-evdev-kbd` (from [`daemons/native/tgui_evdev_kbd.c`](daemons/native/tgui_evdev_kbd.c)) and `start-wayland.sh` auto-launches it via `su`, forwarding Linux `evdev` keystrokes directly into `wlroots` while Termux:GUI is focused (disable with `SWAYFX_TGUI_EVDEV_KBD=0`).
+* **Automatic fallback & verification:** If `/system/lib64/lib{EGL,GLESv2}.so` or the patched `libwlroots` runtime is unavailable, `start-wayland.sh` falls back to `--tgui`. Probe device extensions with `daemons/native/android_egl_probe.c` and benchmark with `benchmarks/profile_native_egl.py`.
+* **Full technical reference:** See **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** (frame lifecycle, env vars, extension table, troubleshooting) and [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+
+### ARM Mali GPU: PanVK + Zink (`--panvk` & `--swayfx`)
+
+The **`--panvk`** and **`--swayfx`** configure options install prebuilt binaries and ICD tooling from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) (tested on **Mali-G68 MC5**):
 
 * **Vulkan + OpenGL (`--panvk`):** Installs `panfrost_icd.aarch64.json` + `$PREFIX/lib/panvk-wsi/` symlinks so Vulkan apps use PanVK directly and OpenGL/GLES apps run through Mesa **Zink** (`GALLIUM_DRIVER=zink`).
-* **SwayFX over Zink/PanVK (`--swayfx`):** Uses patched `wlroots 0.20.2` + `scenefx 0.5.0` with `WLR_GLES2_NO_DMABUF=1` (damage-clipped `glReadPixels` readback) to avoid PanVK's AHB DMA-BUF `SYNC_FD` crash while enabling `corner_radius 24` rounded corners (blur and shadows disabled for performance).
-* **SwayFX Native EGL on Termux:GUI (default for `desktop-wayland` / `--native-egl`):** Uses isolated Android Mali native EGL + zero-copy `AHardwareBuffer` (`EGLImageKHR` + `EGL_ANDROID_native_fence_sync`) on the `Termux:GUI` backend. Pass `--x11` for legacy Termux:X11 (Zink/PanVK) or `--tgui` for standard Termux:GUI without native EGL.
-  * **Input modes:** Prompts interactively (`↑`/`↓` or `j`/`k`) for **Direct Touchscreen** (`--touch`, default `wlr_touch`) vs **Mouse / Touchpad** (`--mouse`), or set `SWAYFX_TGUI_TOUCH_MODE=touch|mouse`.
-  * **Hardware keyboard (root):** Because the released `Termux:GUI 0.1.6` APK drops `SurfaceView` physical key events, `configure.py --wayland` builds `~/.local/bin/tgui-evdev-kbd` (from [`daemons/native/tgui_evdev_kbd.c`](daemons/native/tgui_evdev_kbd.c)) and `start-wayland.sh` auto-launches it via `su`, forwarding Linux `evdev` keystrokes over a local Unix socket directly into `wlroots` while Termux:GUI is focused (disable with `SWAYFX_TGUI_EVDEV_KBD=0`).
-  * **Details:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+* **Patched SwayFX (`--swayfx`):** Installs patched `wlroots 0.20.2` + `scenefx 0.5.0` + `swayfx 0.6.1` into `~/.local` supporting both `--native-egl` (zero-copy AHB on Termux:GUI) and `--x11` (`WLR_GLES2_NO_DMABUF=1` damage-clipped `glReadPixels` over Zink/PanVK) with `corner_radius 24` rounded corners.
 * **Helper commands:**
   * `gpu --check` — verify PanVK Vulkan device and Zink OpenGL/EGL status
   * `gpu <command>` — launch an app with PanVK + Zink
   * `gpu --virgl <command>` — fallback to legacy VirGL ANGLE (`~/.local/bin/virgl-angle`)
 
 **Not on an ARM Mali GPU (e.g., Snapdragon Adreno, Samsung Xclipse, PowerVR)?**
-* **Skip `--panvk` and `--swayfx`** — all other setup/configure options are GPU-agnostic.
-* Launch Wayland with the CPU `pixman` renderer (`desktop-wayland sway` or `desktop-wayland labwc`) or use X11 (`desktop`, where Quickshell runs in software mode).
+* **Skip `--panvk`** — all other setup/configure options are GPU-agnostic.
+* `--native-egl` uses Android's vendor EGL driver rather than PanVK (verify extension support with `daemons/native/android_egl_probe.c`), or launch Wayland with CPU `pixman` (`desktop-wayland sway` / `desktop-wayland labwc`) or X11 (`desktop`).
 * On Snapdragon Adreno devices, you can substitute Mesa Turnip (`mesa-vulkan-icd-freedreno` / `freedreno_icd.aarch64.json`) in place of PanVK.
 
 ---
