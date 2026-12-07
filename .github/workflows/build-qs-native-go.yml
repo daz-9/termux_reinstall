@@ -1,0 +1,78 @@
+name: Build qs-native-go (Go / Android ARM64)
+
+on:
+  push:
+    branches: [GUI, main]
+    paths:
+      - "daemons/qs-native-go/**"
+      - ".github/workflows/build-qs-native-go.yml"
+  pull_request:
+    paths:
+      - "daemons/qs-native-go/**"
+      - ".github/workflows/build-qs-native-go.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Format, Vet & Unit Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: daemons/qs-native-go
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemons/qs-native-go/go.mod
+          cache-dependency-path: daemons/qs-native-go/go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit tests
+        run: go test -race -v ./...
+
+  build-android:
+    name: Cross-compile android/arm64
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: daemons/qs-native-go
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemons/qs-native-go/go.mod
+          cache-dependency-path: daemons/qs-native-go/go.sum
+
+      - name: Build static Android ARM64 binary
+        env:
+          GOOS: android
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags="-s -w" -o dist/qs-native-go-aarch64-android ./cmd/qs-native
+          file dist/qs-native-go-aarch64-android
+          ls -lh dist/qs-native-go-aarch64-android
+
+      - name: Upload Android binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qs-native-go-aarch64-android
+          path: daemons/qs-native-go/dist/qs-native-go-aarch64-android
