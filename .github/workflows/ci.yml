@@ -46,7 +46,7 @@ jobs:
           python3 - <<'PY'
           import glob, importlib.util, json, os, py_compile, subprocess, sys, tempfile
 
-          py_files = ["main.py", "setup.py", "configure.py"] + glob.glob("daemons/**/*.py", recursive=True)
+          py_files = ["main.py", "setup.py", "configure.py"] + glob.glob("configure_lib/*.py") + glob.glob("daemons/**/*.py", recursive=True)
           for f in py_files:
               py_compile.compile(f, doraise=True)
           print(f"Compiled {len(py_files)} Python files OK")

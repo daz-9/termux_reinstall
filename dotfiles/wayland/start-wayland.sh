@@ -19,6 +19,7 @@ WM="swayfx"
 USER_RENDERER="${WLR_RENDERER:-}"
 NATIVE_EGL="${SWAYFX_NATIVE_EGL:-}"
 TOUCH_MODE="${SWAYFX_TGUI_TOUCH_MODE:-}"
+SHELL_UI="${SWAYFX_SHELL:-quickshell}"
 for arg in "$@"; do
   case "$arg" in
     --tgui)       BACKEND="tgui"; NATIVE_EGL="0" ;;
@@ -27,14 +28,18 @@ for arg in "$@"; do
     --touch)      TOUCH_MODE="touch" ;;
     --mouse)      TOUCH_MODE="mouse" ;;
     --touch-mode=*) TOUCH_MODE="${arg#--touch-mode=}" ;;
+    --shoji)      SHELL_UI="shoji" ;;
+    --quickshell) SHELL_UI="quickshell" ;;
+    --shell=*)    SHELL_UI="${arg#--shell=}" ;;
     --renderer=*) USER_RENDERER="${arg#--renderer=}" ;;
     swayfx|sway|labwc) WM="$arg" ;;
     -h|--help)
-      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--renderer=pixman|gles2|vulkan]"
+      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]"
       exit 0
       ;;
   esac
 done
+export SWAYFX_SHELL="$SHELL_UI"
 
 if [ -z "$NATIVE_EGL" ]; then
   if [ "$BACKEND" = "tgui" ] && [ "$WM" = "swayfx" ] && [ "$USER_RENDERER" != "pixman" ]; then
@@ -126,14 +131,14 @@ restore_root_boost() {
 
 cleanup() {
   restore_root_boost
-  kill_procs quickshell qs-native swaybg swayfx sway labwc Xwayland polybar sxhkd bspwm termux-x11
-  rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
+  kill_procs quickshell qs-native shoji-bar-4 swaybg swayfx sway labwc Xwayland polybar sxhkd bspwm termux-x11
+  rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock
 }
 trap cleanup EXIT INT TERM
 
 # Clean stale sessions before launching
 HAD_STALE=0
-for proc in quickshell qs-native swaybg swayfx sway labwc Xwayland polybar fastcompmgr sxhkd bspwm termux-x11; do
+for proc in quickshell qs-native shoji-bar-4 swaybg swayfx sway labwc Xwayland polybar fastcompmgr sxhkd bspwm termux-x11; do
   if pkill -x "$proc" 2>/dev/null; then
     HAD_STALE=1
   fi
@@ -141,7 +146,7 @@ done
 if pkill -f "com.termux.x11 ${DISPLAY}" 2>/dev/null; then
   HAD_STALE=1
 fi
-rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.*
+rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock
 if ! pgrep -x chrome >/dev/null 2>&1; then
   rm -f "$XDG_CONFIG_HOME/chromium/SingletonLock" "$XDG_CONFIG_HOME/chromium/SingletonSocket" "$XDG_CONFIG_HOME/chromium/SingletonCookie"
 fi
@@ -178,7 +183,7 @@ if [ "$NATIVE_EGL" = "1" ]; then
     echo "[!] --native-egl: /system/lib64/lib{EGL,GLESv2}.so unavailable; falling back to standard --tgui" >&2
     NATIVE_EGL="0"
   elif [ "${SWAYFX_NATIVE_EGL_FORCE:-0}" != "1" ] && ! grep -aq "SWAYFX_NATIVE_EGL" "$HOME/.local/lib"/libwlroots*.so* 2>/dev/null; then
-    echo "[!] --native-egl: Path 2A runtime not built in ~/.local/lib yet (see PATH_2A_NATIVE_EGL_PLAN.md); falling back to standard --tgui" >&2
+    echo "[!] --native-egl: patched wlroots runtime not found in ~/.local/lib (see docs/ARCHITECTURE.md); falling back to standard --tgui" >&2
     NATIVE_EGL="0"
   fi
 fi

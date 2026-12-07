@@ -1,0 +1,223 @@
+"""X11, Wayland, PanVK, SwayFX, and Quickshell GUI configuration."""
+
+import glob
+import os
+import subprocess
+import tempfile
+
+from configure_lib.common import (
+    _append_rc_block,
+    _build_c_artifact,
+    _install_asset,
+    _install_dir_assets,
+    failures,
+    run,
+)
+from configure_lib.cursor import _install_touch_cursor_theme
+from configure_lib.shell import _install_nerd_font_gui, configure_rish
+
+WALLPAPER_URL = "https://raw.githubusercontent.com/Ahwxorg/Wallpapers/main/aenami/alena-aenami-eternity-1080px.jpg"
+SWAYFX_PANVK_REF = os.environ.get("SWAYFX_PANVK_REF", "v0.6.1-panvk4")
+SWAYFX_PANVK_RAW = f"https://raw.githubusercontent.com/daz-9/termux-swayfx-panvk/{SWAYFX_PANVK_REF}"
+
+PANVK_ENV_MARKER = "# >>> panvk hardware acceleration >>>"
+PANVK_ENV_ZSH = f"""
+{PANVK_ENV_MARKER}
+# Override oh-my-zsh git plugin's `gpu` alias so ~/.local/bin/gpu is used
+unalias gpu 2>/dev/null
+if [ -f "${{PREFIX:-/data/data/com.termux/files/usr}}/share/vulkan/icd.d/panfrost_icd.aarch64.json" ]; then
+  export VK_DRIVER_FILES="${{PREFIX:-/data/data/com.termux/files/usr}}/share/vulkan/icd.d/panfrost_icd.aarch64.json"
+  export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+fi
+# <<< panvk hardware acceleration <<<
+"""
+PANVK_ENV_BASH = f"""
+{PANVK_ENV_MARKER}
+if [ -f "${{PREFIX:-/data/data/com.termux/files/usr}}/share/vulkan/icd.d/panfrost_icd.aarch64.json" ]; then
+  export VK_DRIVER_FILES="${{PREFIX:-/data/data/com.termux/files/usr}}/share/vulkan/icd.d/panfrost_icd.aarch64.json"
+  export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+fi
+# <<< panvk hardware acceleration <<<
+"""
+
+
+def _run_remote_bash_script(url: str, desc: str, extra_args: tuple[str, ...] = ()) -> bool:
+    """Download a remote bash script to a temporary file and execute it without curl | bash."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            script_path = os.path.join(tmp, "script.sh")
+            subprocess.run(["curl", "-fsSL", url, "-o", script_path], check=True)
+            subprocess.run(["bash", script_path, *extra_args], check=True)
+        return True
+    except (subprocess.CalledProcessError, OSError) as e:
+        print(f"[-] {desc} failed: {e}")
+        failures.append(desc)
+        return False
+
+
+def _install_quickshell_helper_wrapper(out_raw: str = "~/.local/bin/qs-native-rs") -> None:
+    """Install the Python helper wrapper for Quickshell until daemons/qs-native-go replaces it."""
+    out_path = os.path.expanduser(out_raw)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+
+    wrapper = """#!/bin/sh
+cmd="$1"; shift
+scripts="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/scripts"
+case "$cmd" in
+  android-status) exec python3 "$scripts/android_status.py" "$@" ;;
+  wifi)           exec python3 "$scripts/wifi.py" "$@" ;;
+  notifications)  exec python3 "$scripts/notifications.py" "$@" ;;
+  weather)        exec python3 "$scripts/weather.py" "$@" ;;
+  *) echo "qs-native helper wrapper: unknown subcommand '$cmd'" >&2; exit 2 ;;
+esac
+"""
+    try:
+        if os.path.islink(out_path):
+            os.unlink(out_path)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(wrapper)
+        os.chmod(out_path, 0o755)
+        print(f"[+] wrote {out_raw} (Python fallback wrapper)")
+    except OSError as e:
+        print(f"[-] writing {out_raw} failed: {e}")
+        failures.append(f"writing {out_raw}")
+
+
+def configure_panvk() -> int:
+    """Install PanVK Vulkan ICD + WSI symlinks and gpu wrapper from daz-9/termux-swayfx-panvk."""
+    ok = _run_remote_bash_script(
+        f"{SWAYFX_PANVK_RAW}/scripts/install-panvk.sh",
+        "installing PanVK Vulkan ICD and WSI symlinks",
+    )
+    gpu_dest = os.path.expanduser("~/.local/bin/gpu")
+    os.makedirs(os.path.dirname(gpu_dest), exist_ok=True)
+    ok = run(
+        f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/gpu' -o '{gpu_dest}.tmp' && chmod 0755 '{gpu_dest}.tmp' && mv '{gpu_dest}.tmp' '{gpu_dest}'",
+        "installing ~/.local/bin/gpu",
+    ) and ok
+    virgl_dest = os.path.expanduser("~/.local/bin/virgl-angle")
+    ok = run(
+        f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/virgl-angle' -o '{virgl_dest}.tmp' && chmod 0755 '{virgl_dest}.tmp' && mv '{virgl_dest}.tmp' '{virgl_dest}'",
+        "installing ~/.local/bin/virgl-angle",
+    ) and ok
+    _append_rc_block("~/.zshrc", PANVK_ENV_MARKER, PANVK_ENV_ZSH, "panvk hardware acceleration")
+    _append_rc_block("~/.bashrc", PANVK_ENV_MARKER, PANVK_ENV_BASH, "panvk hardware acceleration")
+    return 0 if ok else 1
+
+
+def configure_swayfx() -> int:
+    """Install prebuilt patched wlroots/scenefx/swayfx release from daz-9/termux-swayfx-panvk and deploy config."""
+    extra_args = (f"--tag={SWAYFX_PANVK_REF}",) if SWAYFX_PANVK_REF.startswith("v") else ()
+    ok = _run_remote_bash_script(
+        f"{SWAYFX_PANVK_RAW}/scripts/install-release.sh",
+        "installing prebuilt SwayFX/SceneFX/wlroots release",
+        extra_args=extra_args,
+    )
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    prefix_bin = os.path.join(prefix, "bin")
+    ok = _install_asset(("dotfiles", "wayland", "swayfx", "config"), "~/.config/swayfx/config", 0o644) and ok
+    ok = _install_asset(("dotfiles", "wayland", "start-wayland.sh"), "~/start-wayland.sh", 0o755) and ok
+    ok = _install_asset(("dotfiles", "wayland", "start-wayland.sh"), os.path.join(prefix_bin, "desktop-wayland"), 0o755) and ok
+    return 0 if ok else 1
+
+
+def _configure_gui_common() -> None:
+    """Install shared GUI assets: wallpaper, Nerd Fonts, cursor theme, qs-native, Quickshell components/scripts, rofi, and browser wrappers."""
+    wall_dir = os.path.expanduser("~/.local/share/wallpapers")
+    wall_path = os.path.join(wall_dir, "wallpaper.jpg")
+    if not os.path.exists(wall_path):
+        os.makedirs(wall_dir, exist_ok=True)
+        run(
+            f"curl -fsSL '{WALLPAPER_URL}' -o '{wall_path}.tmp' && mv '{wall_path}.tmp' '{wall_path}'",
+            "downloading wallpaper",
+        )
+
+    _install_nerd_font_gui()
+    _install_touch_cursor_theme()
+    _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
+    _install_quickshell_helper_wrapper("~/.local/bin/qs-native-rs")
+    configure_rish()
+
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    common_assets = [
+        (("daemons", "scripts", "quickshell", "android_status.py"), "~/.config/quickshell/scripts/android_status.py", 0o755),
+        (("daemons", "scripts", "quickshell", "weather.py"), "~/.config/quickshell/scripts/weather.py", 0o755),
+        (("daemons", "scripts", "quickshell", "wifi.py"), "~/.config/quickshell/scripts/wifi.py", 0o755),
+        (("daemons", "scripts", "quickshell", "notifications.py"), "~/.config/quickshell/scripts/notifications.py", 0o755),
+        (("dotfiles", "x11", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
+        (("dotfiles", "x11", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
+        (("dotfiles", "x11", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
+        (("dotfiles", "x11", "chromium-default.conf"), os.path.join(prefix, "etc", "chromium", "default.conf"), 0o644),
+        (("daemons", "bin", "chromium"), "~/.local/bin/chromium", 0o755),
+        (("daemons", "bin", "chromium"), "~/.local/bin/chromium-browser", 0o755),
+    ]
+
+    _install_dir_assets(("dotfiles", "quickshell", "components"), "~/.config/quickshell/components", 0o644)
+    for src_parts, dest_raw, mode in common_assets:
+        _install_asset(src_parts, dest_raw, mode)
+
+    for profile_dir in sorted(glob.glob(os.path.expanduser("~/.config/mozilla/firefox/*.default*"))):
+        if os.path.isdir(profile_dir):
+            _install_asset(("dotfiles", "x11", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
+
+
+def configure_x11() -> int:
+    """Build shared GUI daemons and deploy X11 (bspwm, polybar, sxhkd, xfce4-terminal, X11 Quickshell) configs."""
+    _configure_gui_common()
+
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    prefix_bin = os.path.join(prefix, "bin")
+    x11_assets = [
+        (("dotfiles", "x11", "Xresources"), "~/.Xresources", 0o644),
+        (("dotfiles", "x11", "bspwm", "bspwmrc"), "~/.config/bspwm/bspwmrc", 0o755),
+        (("dotfiles", "x11", "sxhkd", "sxhkdrc"), "~/.config/sxhkd/sxhkdrc", 0o644),
+        (("dotfiles", "x11", "polybar", "config.ini"), "~/.config/polybar/config.ini", 0o644),
+        (("dotfiles", "x11", "polybar", "battery.sh"), "~/.config/polybar/battery.sh", 0o755),
+        (("dotfiles", "x11", "polybar", "launch.sh"), "~/.config/polybar/launch.sh", 0o755),
+        (("dotfiles", "quickshell", "shell.qml"), "~/.config/quickshell/shell.qml", 0o644),
+        (("dotfiles", "quickshell", "launch.sh"), "~/.config/quickshell/launch.sh", 0o755),
+        (("dotfiles", "x11", "xfce4", "terminalrc"), "~/.config/xfce4/terminal/terminalrc", 0o644),
+        (("dotfiles", "x11", "xfce4", "xfce4-terminal.xml"), "~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml", 0o644),
+        (("dotfiles", "x11", "gtk-3.0", "gtk.css"), "~/.config/gtk-3.0/gtk.css", 0o644),
+        (("dotfiles", "x11", "start-x11.sh"), "~/start-x11.sh", 0o755),
+        (("dotfiles", "x11", "start-x11.sh"), os.path.join(prefix_bin, "desktop"), 0o755),
+    ]
+    for src_parts, dest_raw, mode in x11_assets:
+        _install_asset(src_parts, dest_raw, mode)
+    return 0
+
+
+def configure_wayland() -> int:
+    """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, labwc, foot, Wayland-only Quickshell) configs."""
+    _configure_gui_common()
+    _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
+    _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "tgui_evdev_kbd.c", "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
+    if os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK):
+        android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
+        os.makedirs(android_egl_dir, exist_ok=True)
+        for soname, target in (
+            ("libEGL.so.1", "/system/lib64/libEGL.so"),
+            ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
+        ):
+            link_path = os.path.join(android_egl_dir, soname)
+            if os.path.lexists(link_path):
+                os.unlink(link_path)
+            os.symlink(target, link_path)
+
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
+    prefix_bin = os.path.join(prefix, "bin")
+    wayland_assets = [
+        (("dotfiles", "quickshell", "wayland.qml"), "~/.config/quickshell/wayland.qml", 0o644),
+        (("dotfiles", "quickshell", "launch-wayland.sh"), "~/.config/quickshell/launch-wayland.sh", 0o755),
+        (("dotfiles", "wayland", "sway", "config"), "~/.config/sway/config", 0o644),
+        (("dotfiles", "wayland", "swayfx", "config"), "~/.config/swayfx/config", 0o644),
+        (("dotfiles", "wayland", "labwc", "rc.xml"), "~/.config/labwc/rc.xml", 0o644),
+        (("dotfiles", "wayland", "labwc", "themerc"), "~/.config/labwc/themerc", 0o644),
+        (("dotfiles", "wayland", "labwc", "autostart"), "~/.config/labwc/autostart", 0o755),
+        (("dotfiles", "wayland", "foot", "foot.ini"), "~/.config/foot/foot.ini", 0o644),
+        (("dotfiles", "wayland", "start-wayland.sh"), "~/start-wayland.sh", 0o755),
+        (("dotfiles", "wayland", "start-wayland.sh"), os.path.join(prefix_bin, "desktop-wayland"), 0o755),
+    ]
+    for src_parts, dest_raw, mode in wayland_assets:
+        _install_asset(src_parts, dest_raw, mode)
+    return 0
