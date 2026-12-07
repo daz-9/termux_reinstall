@@ -29,7 +29,6 @@ jobs:
             daemons/bin/rish
             dotfiles/quickshell/launch.sh
             dotfiles/quickshell/launch-wayland.sh
-            dotfiles/wayland/labwc/autostart
             dotfiles/wayland/start-wayland.sh
             dotfiles/x11/bspwm/bspwmrc
             dotfiles/x11/polybar/battery.sh

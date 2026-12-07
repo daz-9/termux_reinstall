@@ -5,8 +5,24 @@ import QtQuick
 Scope {
     id: hub
 
+    readonly property string qsGoBin: Quickshell.env("HOME") + "/.local/bin/qs-native-go"
+
     property bool widgetsOpen: false
     property bool notifsOpen: false
+    property bool quickSettingsOpen: false
+
+    // Brightness state
+    property bool brightnessOk: false
+    property int brightnessPct: 50
+    property bool brightnessAuto: false
+    property int _pendingBrightness: -1
+    property real _lastBrightnessMs: 0
+
+    // Bluetooth state
+    property bool bluetoothOk: false
+    property bool bluetoothEnabled: false
+    property bool bluetoothConnected: false
+    property real _lastBluetoothMs: 0
 
     // Android / Termux:API / Shizuku state
     property bool androidProbing: false
@@ -43,7 +59,7 @@ Scope {
     property string mediaAlbum: ""
     property int mediaPosSec: 0
     property string mediaPosText: "0:00"
-    property var hubWriteQueue: []
+    property string mediaArtPath: ""
 
     // Weather state
     property string weatherTemp: "--°C"
@@ -116,6 +132,20 @@ Scope {
     }
 
     Timer {
+        id: qsOpenRefreshTimer
+        interval: 180
+        repeat: false
+        onTriggered: {
+            if (!hub.quickSettingsOpen) return;
+            hub.refreshBrightness();
+            hub.refreshBluetooth();
+            hub.refreshWifiIfStale();
+            hub.refreshFocus();
+            hub.refreshMedia();
+        }
+    }
+
+    Timer {
         id: startupWarmTimer
         interval: 2200
         running: true
@@ -135,6 +165,56 @@ Scope {
 
     function onNotifsOpened() {
         notifOpenRefreshTimer.restart();
+    }
+
+    function onQuickSettingsOpened() {
+        qsOpenRefreshTimer.restart();
+    }
+
+    function refreshBrightness() {
+        if (!brightnessStatusProc.running) {
+            hub._lastBrightnessMs = Date.now();
+            brightnessStatusProc.running = true;
+        }
+    }
+
+    function setBrightness(pct) {
+        const clamped = Math.max(1, Math.min(100, Math.round(pct)));
+        hub.brightnessPct = clamped;
+        hub.brightnessOk = true;
+        hub._pendingBrightness = clamped;
+        brightnessApplyTimer.restart();
+    }
+
+    function setBrightnessAuto(enabled) {
+        const next = Boolean(enabled);
+        hub.brightnessAuto = next;
+        Quickshell.execDetached([hub.qsGoBin, "brightness", "auto", next ? "on" : "off"]);
+        brightnessDelayTimer.restart();
+    }
+
+    function refreshBluetooth() {
+        if (!bluetoothStatusProc.running) {
+            hub._lastBluetoothMs = Date.now();
+            bluetoothStatusProc.running = true;
+        }
+    }
+
+    function toggleBluetooth() {
+        const target = hub.bluetoothEnabled ? "off" : "on";
+        hub.bluetoothEnabled = !hub.bluetoothEnabled;
+        if (!hub.bluetoothEnabled) hub.bluetoothConnected = false;
+        Quickshell.execDetached([hub.qsGoBin, "bluetooth", "toggle", target]);
+        btDelayTimer.restart();
+    }
+
+    function openBluetoothSettings() {
+        Quickshell.execDetached([hub.qsGoBin, "bluetooth", "settings"]);
+    }
+
+    function runPowerAction(action) {
+        if (!action) return;
+        Quickshell.execDetached([hub.qsGoBin, "power", String(action)]);
     }
 
     function refreshNotificationsIfStale() {
@@ -159,12 +239,12 @@ Scope {
             if (hub.notifItems[i].key !== key) next.push(hub.notifItems[i]);
         }
         hub.notifItems = next;
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "snooze", key]);
+        Quickshell.execDetached([hub.qsGoBin, "notifications", "snooze", key]);
     }
 
     function openNotificationApp(pkg) {
         if (!pkg) return;
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "open", pkg]);
+        Quickshell.execDetached([hub.qsGoBin, "notifications", "open", pkg]);
     }
 
     function refreshAndroidStatusIfStale() {
@@ -188,11 +268,11 @@ Scope {
     }
 
     function openShizukuApp() {
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "open-shizuku"]);
+        Quickshell.execDetached([hub.qsGoBin, "android-status", "open-shizuku"]);
     }
 
     function openDevSettings() {
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "dev-settings"]);
+        Quickshell.execDetached([hub.qsGoBin, "android-status", "dev-settings"]);
     }
 
     function refreshWifiIfStale() {
@@ -214,12 +294,12 @@ Scope {
         const target = hub.wifiEnabled ? "off" : "on";
         hub.wifiEnabled = !hub.wifiEnabled;
         if (!hub.wifiEnabled) hub.wifiOk = false;
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "toggle", target]);
+        Quickshell.execDetached([hub.qsGoBin, "wifi", "toggle", target]);
         wifiDelayTimer.restart();
     }
 
     function openWifiSettings() {
-        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "settings"]);
+        Quickshell.execDetached([hub.qsGoBin, "wifi", "settings"]);
     }
 
     function scanWifiIfStale() {
@@ -234,8 +314,8 @@ Scope {
             hub._lastWifiScanMs = Date.now();
             hub.wifiScanning = true;
             wifiScanProc.command = rescan
-                ? [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan", "--rescan"]
-                : [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan"];
+                ? [hub.qsGoBin, "wifi", "scan", "--rescan"]
+                : [hub.qsGoBin, "wifi", "scan"];
             wifiScanProc.running = true;
         }
     }
@@ -244,7 +324,7 @@ Scope {
         if (!net) return;
         if (!net.secure) {
             Quickshell.execDetached([
-                Quickshell.env("HOME") + "/.local/bin/qs-native-rs",
+                hub.qsGoBin,
                 "wifi",
                 "connect",
                 String(net.ssid || ""),
@@ -275,56 +355,32 @@ Scope {
         return m + ":" + (rem < 10 ? "0" + rem : rem);
     }
 
-    function sendHubCmd(line) {
-        if (mediaStreamProc.running) {
-            mediaStreamProc.write(line);
-        } else {
-            const q = (hub.hubWriteQueue || []).slice();
-            q.push(line);
-            hub.hubWriteQueue = q;
-            mediaStreamProc.running = true;
-        }
-    }
-
-    function flushHubQueue() {
-        if (!mediaStreamProc.running) return;
-        const q = hub.hubWriteQueue || [];
-        if (q.length === 0) return;
-        hub.hubWriteQueue = [];
-        for (let i = 0; i < q.length; i++) {
-            mediaStreamProc.write(q[i]);
-        }
-    }
-
     function refreshMedia() {
-        if (!mediaStreamProc.running) {
-            mediaStreamProc.running = true;
-        } else {
-            mediaStreamProc.write("status\n");
+        if (!mediaStatusProc.running) {
+            mediaStatusProc.running = true;
         }
     }
 
     function sendMediaAction(act) {
-        const wasPlaying = hub.mediaPlaying ? "1" : "0";
         if (act === "play-pause") {
             hub.mediaPlaying = !hub.mediaPlaying;
             hub.mediaState = hub.mediaPlaying ? "PLAYING" : "PAUSED";
         }
-        hub.sendHubCmd(act + "\t" + wasPlaying + "\t" + hub.mediaTag + "\n");
+        Quickshell.execDetached([hub.qsGoBin, "media-action", act]);
     }
 
     function refreshFocus() {
-        if (!mediaStreamProc.running) {
-            mediaStreamProc.running = true;
-        } else {
-            mediaStreamProc.write("focus-status\n");
+        if (!focusStatusProc.running) {
+            focusStatusProc.running = true;
         }
     }
 
     function toggleFocusDnd() {
         hub.focusDnd = !hub.focusDnd;
         hub.focusLabel = hub.focusDnd ? "Priority Only" : "Off";
-        hub.sendHubCmd("focus-toggle\n");
+        if (!focusToggleProc.running) {
+            focusToggleProc.running = true;
+        }
     }
 
     function handleHubMessage(d) {
@@ -341,6 +397,7 @@ Scope {
             if (d.album !== undefined) hub.mediaAlbum = String(d.album);
             if (d.pos_sec !== undefined) hub.mediaPosSec = Number(d.pos_sec) || 0;
             if (d.pos_text !== undefined) hub.mediaPosText = String(d.pos_text);
+            hub.mediaArtPath = (d.art_path !== undefined && d.art_path !== null) ? String(d.art_path) : "";
         } else if (kind === "focus") {
             if (d.available !== undefined) hub.focusAvailable = Boolean(d.available);
             if (d.zen !== undefined) hub.focusZen = Number(d.zen) || 0;
@@ -453,7 +510,10 @@ Scope {
         hub._lastCalendarMs = Date.now();
         const startMs = new Date(y, m, -6).getTime();
         const endMs = new Date(y, m + 2, 15).getTime();
-        hub.sendHubCmd("calendar\t" + startMs + "\t" + endMs + "\n");
+        calendarProc.command = [hub.qsGoBin, "calendar", String(startMs), String(endMs)];
+        if (!calendarProc.running) {
+            calendarProc.running = true;
+        }
     }
 
     function queryCalendarMonthIfStale(y, m) {
@@ -543,7 +603,7 @@ Scope {
 
     Process {
         id: notifProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "notifications", "list"]
+        command: [hub.qsGoBin, "notifications", "list"]
         running: false
         onRunningChanged: {
             if (!running) hub.notifProbing = false;
@@ -561,7 +621,7 @@ Scope {
 
     Process {
         id: androidStatusProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "android-status", "probe"]
+        command: [hub.qsGoBin, "android-status", "probe"]
         running: false
         onRunningChanged: {
             if (!running) hub.androidProbing = false;
@@ -598,7 +658,7 @@ Scope {
 
     Process {
         id: wifiScanProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "scan"]
+        command: [hub.qsGoBin, "wifi", "scan"]
         running: false
         onRunningChanged: {
             if (!running) hub.wifiScanning = false;
@@ -617,12 +677,8 @@ Scope {
 
     Process {
         id: mediaStreamProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native", "media-stream"]
+        command: [hub.qsGoBin, "media-stream"]
         running: true
-        stdinEnabled: true
-        onRunningChanged: {
-            if (running) hub.flushHubQueue();
-        }
         stdout: SplitParser {
             onRead: line => {
                 try {
@@ -634,8 +690,64 @@ Scope {
     }
 
     Process {
+        id: mediaStatusProc
+        command: [hub.qsGoBin, "media-status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    hub.handleHubMessage(d);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: focusStatusProc
+        command: [hub.qsGoBin, "focus-status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    hub.handleHubMessage(d);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: focusToggleProc
+        command: [hub.qsGoBin, "focus-toggle"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    hub.handleHubMessage(d);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: calendarProc
+        command: [hub.qsGoBin, "calendar", "60"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    hub.handleHubMessage(d);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
         id: weatherProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "weather"]
+        command: [hub.qsGoBin, "weather"]
         running: false
         stdout: StdioCollector {
             onStreamFinished: {
@@ -655,7 +767,7 @@ Scope {
 
     Process {
         id: wifiStatusProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native-rs", "wifi", "status"]
+        command: [hub.qsGoBin, "wifi", "status"]
         running: false
         onRunningChanged: {
             if (!running) hub.wifiProbing = false;
@@ -675,6 +787,65 @@ Scope {
                 } catch (e) {}
             }
         }
+    }
+
+    Process {
+        id: brightnessStatusProc
+        command: [hub.qsGoBin, "brightness", "status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok !== undefined) hub.brightnessOk = Boolean(d.ok);
+                    if (d.pct !== undefined && !brightnessApplyTimer.running) {
+                        hub.brightnessPct = Number(d.pct) || 0;
+                    }
+                    if (d.auto !== undefined) hub.brightnessAuto = Boolean(d.auto);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: bluetoothStatusProc
+        command: [hub.qsGoBin, "bluetooth", "status"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse((this.text || "").trim() || "{}");
+                    if (d.ok !== undefined) hub.bluetoothOk = Boolean(d.ok);
+                    if (d.enabled !== undefined) hub.bluetoothEnabled = Boolean(d.enabled);
+                    if (d.connected !== undefined) hub.bluetoothConnected = Boolean(d.connected);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Timer {
+        id: brightnessApplyTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (hub._pendingBrightness >= 1) {
+                Quickshell.execDetached([hub.qsGoBin, "brightness", "set", String(hub._pendingBrightness)]);
+            }
+        }
+    }
+
+    Timer {
+        id: brightnessDelayTimer
+        interval: 700
+        repeat: false
+        onTriggered: hub.refreshBrightness()
+    }
+
+    Timer {
+        id: btDelayTimer
+        interval: 1200
+        repeat: false
+        onTriggered: hub.refreshBluetooth()
     }
 
     Timer {
@@ -707,14 +878,14 @@ Scope {
 
     Timer {
         interval: 5000
-        running: hub.widgetsOpen
+        running: hub.widgetsOpen || hub.quickSettingsOpen
         repeat: true
         onTriggered: hub.refreshMedia()
     }
 
     Timer {
         interval: 15000
-        running: hub.widgetsOpen || hub.notifsOpen
+        running: hub.widgetsOpen || hub.notifsOpen || hub.quickSettingsOpen
         repeat: true
         onTriggered: hub.refreshFocus()
     }
@@ -728,7 +899,7 @@ Scope {
 
     Timer {
         interval: 1000
-        running: hub.widgetsOpen && hub.mediaPlaying
+        running: (hub.widgetsOpen || hub.quickSettingsOpen) && hub.mediaPlaying
         repeat: true
         onTriggered: {
             hub.mediaPosSec += 1;

@@ -94,6 +94,8 @@ def install_required_apps():
 
 GUI_COMMON_PACKAGES = [
     "clang",
+    "ecj",
+    "dx",
     "libx11",
     "libxi",
     "libxfixes",
@@ -141,11 +143,10 @@ def install_x11() -> int:
 
 
 def install_wayland() -> int:
-    """Install Termux Wayland (sway, swaybg, labwc, foot) and Quickshell stack."""
+    """Install Termux Wayland (sway, swaybg, foot) and Quickshell stack."""
     return _install_gui_packages([
         "sway",
         "swaybg",
-        "labwc",
         "foot",
     ])
 

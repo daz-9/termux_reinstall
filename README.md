@@ -5,7 +5,7 @@
 > [!CAUTION]
 > **Not ready to be used yet.** Expect rough edges.
 
-Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + X11/Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, Sway/LabWC/bspwm, and Quickshell.
+Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + X11/Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, SwayFX/Sway/bspwm, and Quickshell.
 
 ## 📁 Repository Layout
 
@@ -15,7 +15,7 @@ termux_reinstall/
 ├── setup.py           # Core & X11/Wayland pkg / toolchain installer
 ├── configure.py       # Builds native binaries/cursors, installs PanVK/SwayFX releases, & deploys assets below
 ├── daemons/           # Native C helpers (qs_native.c, tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), Go daemon (qs-native-go), wrappers & scripts
-├── dotfiles/          # Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway/LabWC), & Quickshell configs
+├── dotfiles/          # Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway), & Quickshell configs
 ├── docs/              # Stack architecture notes (ARCHITECTURE.md for --native-egl + Termux:GUI, TERMUX_GUI_WIDGETS.md)
 ├── benchmarks/        # Profiling scripts & recorded results (RESULTS.md)
 └── .github/workflows/ # CI validation & aarch64-linux-android Go cross-compilation
@@ -53,7 +53,7 @@ Installs the packages:
 | Shell & CLI | `zsh`, `starship`, `git`, `zip`, `eza`, `yazi`, `zoxide`, `bat`, `glow`, `tmux`, `man`, `manpages`, `fastfetch`, `termux-api`, `rish-shizuku` |
 | GitHub | `git`, `git-delta`, `openssh`, `gh` |
 | **X11** *(optional in `setup.py`)* | Shared GUI (`x11-repo`, `tur-repo`, `clang`, `libx11`, `libxi`, `libxfixes`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `termux-x11-nightly`, `quickshell`, `rofi`, `mesa`, `mesa-demos`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `chromium`, `xorg-xcursorgen`) + `bspwm`, `polybar`, `sxhkd`, `fastcompmgr`, `feh`, `xfce4-terminal`, `alacritty`, `virglrenderer-android`, `xorg-xsetroot`, `xorg-xrdb` |
-| **Wayland** *(optional in `setup.py`)* | Shared GUI packages above + `sway`, `swaybg`, `labwc`, `foot` |
+| **Wayland** *(optional in `setup.py`)* | Shared GUI packages above + `sway`, `swaybg`, `foot` |
 
 Then sets **zsh** as the default shell (only if zsh actually installed).
 
@@ -69,7 +69,7 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 | **Tmux** | Writes `~/.tmux.conf` (Catppuccin Mocha bar, mouse support, `Ctrl-a`/`Ctrl-b` prefix, `\|`/`-` splits, `Alt+Arrow` pane switching, `vi` copy mode with Android clipboard via `termux-clipboard-set`) |
 | **Git** | Configures `git-delta` side-by-side diffs with line numbers, `zdiff3` merge conflicts, and `diff.colorMoved` in `~/.gitconfig`, plus `delta` + Nerd Font icons in `~/.config/lazygit/config.yml` |
 | **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, X11 `quickshell` (`shell.qml` + `launch.sh` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal` (+ GTK3 scrollbar CSS), builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native`, installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
-| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `labwc`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
+| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, `~/.local/bin/qs-native-go`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
 | **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` & `~/.local/bin/virgl-angle` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
 | **SwayFX** (`--swayfx`) | *(ARM Mali + PanVK)* Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
 
@@ -107,7 +107,7 @@ python main.py --setup --configure
 python setup.py --core --wayland                               # or --x11 (or both)
 python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --panvk, --swayfx
 desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
-desktop-wayland [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
+desktop-wayland [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL
 ```
 
@@ -145,7 +145,7 @@ The **`--panvk`** and **`--swayfx`** configure options install prebuilt binaries
 
 **Not on an ARM Mali GPU (e.g., Snapdragon Adreno, Samsung Xclipse, PowerVR)?**
 * **Skip `--panvk`** — all other setup/configure options are GPU-agnostic.
-* `--native-egl` uses Android's vendor EGL driver rather than PanVK (verify extension support with `daemons/native/android_egl_probe.c`), or launch Wayland with CPU `pixman` (`desktop-wayland sway` / `desktop-wayland labwc`) or X11 (`desktop`).
+* `--native-egl` uses Android's vendor EGL driver rather than PanVK (verify extension support with `daemons/native/android_egl_probe.c`), or launch Wayland with CPU `pixman` (`desktop-wayland sway`) or X11 (`desktop`).
 * On Snapdragon Adreno devices, you can substitute Mesa Turnip (`mesa-vulkan-icd-freedreno` / `freedreno_icd.aarch64.json`) in place of PanVK.
 
 ---

@@ -20,10 +20,11 @@ kill_procs() {
 
 cleanup() {
   kill_procs quickshell qs-native polybar fastcompmgr sxhkd bspwm termux-x11
+  pkill -f "qs-native-go" 2>/dev/null || true
   [ -f "$TMPDIR/hide-cursor.pid" ] && kill "$(cat "$TMPDIR/hide-cursor.pid")" 2>/dev/null || true
   [ -f "$TMPDIR/qs-watch.pid" ] && kill "$(cat "$TMPDIR/qs-watch.pid")" 2>/dev/null || true
   [ -n "$VIRGL_PID" ] && kill "$VIRGL_PID" 2>/dev/null || true
-  rm -f "$XDG_RUNTIME_DIR/.virgl_test" "$BSPWM_SOCKET" "$XDG_RUNTIME_DIR/.X11-unix/X0" "$TMPDIR/hide-cursor.pid" "$TMPDIR/qs-watch.pid"
+  rm -f "$XDG_RUNTIME_DIR/.virgl_test" "$BSPWM_SOCKET" "$XDG_RUNTIME_DIR/.X11-unix/X0" "$XDG_RUNTIME_DIR/qs-native.dbus" "$TMPDIR/hide-cursor.pid" "$TMPDIR/qs-watch.pid"
 }
 trap cleanup EXIT INT TERM
 
@@ -36,10 +37,11 @@ for proc in quickshell qs-native polybar fastcompmgr sxhkd bspwm termux-x11 virg
     HAD_STALE=1
   fi
 done
+if pkill -f "qs-native-go" 2>/dev/null; then HAD_STALE=1; fi
 [ -f "$TMPDIR/hide-cursor.pid" ] && kill "$(cat "$TMPDIR/hide-cursor.pid")" 2>/dev/null || true
 if pkill -f '[v]irgl_test_server_android' 2>/dev/null; then HAD_STALE=1; fi
 if pkill -f "com.termux.x11" 2>/dev/null; then HAD_STALE=1; fi
-rm -f "$XDG_RUNTIME_DIR/.virgl_test" "$BSPWM_SOCKET" "$XDG_RUNTIME_DIR/.X11-unix/X0"
+rm -f "$XDG_RUNTIME_DIR/.virgl_test" "$BSPWM_SOCKET" "$XDG_RUNTIME_DIR/.X11-unix/X0" "$XDG_RUNTIME_DIR/qs-native.dbus"
 if ! pgrep -x chrome >/dev/null 2>&1; then
   rm -f "$XDG_CONFIG_HOME/chromium/SingletonLock" "$XDG_CONFIG_HOME/chromium/SingletonSocket" "$XDG_CONFIG_HOME/chromium/SingletonCookie"
 fi

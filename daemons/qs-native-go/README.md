@@ -29,14 +29,18 @@ Instead of 14 separate CLI invocations / separate long-running helper processes:
 | Interface | Methods | Signals | Reference |
 | --- | --- | --- | --- |
 | `org.termux.QsNative.System` | `CpuSnapshot() -> s`, `SysDiagSnapshot() -> s` | `SysDiagUpdated(s)` | `qs_native.c`, `proc_stats.rs`, `sys_diag.rs` |
-| `org.termux.QsNative.Rish` | `MediaStatus() -> s`, `MediaAction(s)`, `FocusStatus() -> s`, `FocusToggle() -> s`, `Calendar(i) -> s` | `MediaUpdated(s)` | `qs_native.c`, `rish.rs` |
+| `org.termux.QsNative.Rish` | `MediaStatus() -> s`, `MediaAction(s)`, `MediaSeek(x)`, `FocusStatus() -> s`, `FocusToggle() -> s`, `Calendar(i) -> s` | `MediaUpdated(s)` | `qs_native.c`, `rish.rs` |
 | `org.termux.QsNative.Android` | `Probe() -> s`, `OpenShizuku()`, `DevSettings()` | — | `android_status.rs` |
 | `org.termux.QsNative.Wifi` | `Status() -> s`, `Scan(b) -> s`, `Toggle(s)`, `Connect(s)`, `OpenSettings()` | — | `wifi.rs` |
-| `org.termux.QsNative.Notifications` | `List() -> s`, `Snooze(s)`, `Open(s)` | — | `notifications.rs` |
+| `org.termux.QsNative.Notifications` | `List() -> s`, `Snooze(s)`, `Open(s)`, `DismissAll()` | `NotificationsUpdated(s)` | `notifications.rs` |
 | `org.termux.QsNative.Weather` | `Current() -> s` | — | `weather.rs` |
-| `org.termux.QsNative.Wayland` | `Workspaces() -> s`, `ActivateWorkspace(s)` | `WorkspacesUpdated(s)` | `qs_native.c`, `wl_workspaces.rs` |
+| `org.termux.QsNative.Wayland` | `Workspaces() -> s`, `ActivateWorkspace(s)`, `Windows() -> s`, `FocusWindow(s)`, `CloseWindow(s)` | `WorkspacesUpdated(s)`, `WindowsUpdated(s)` | `qs_native.c`, `wl_workspaces.rs` |
 | `org.termux.QsNative.X11` | `StartHideCursor()`, `StopHideCursor()`, `StartSubmenuWatch(as)`, `StopSubmenuWatch()` | `SubmenuClose()` | `qs_native.c`, `x11.rs` |
-| `org.termux.QsNative.Audio` | `Status() -> s` | `AudioUpdated(s)` | `docs/internal/AGENT_PERF_BACKLOG.md` B2 |
+| `org.termux.QsNative.Audio` | `Status() -> s`, `SetVolume(i)`, `AdjustVolume(i)`, `ToggleMute()` | `AudioUpdated(s)` | `docs/internal/AGENT_PERF_BACKLOG.md` B2 |
+| `org.termux.QsNative.Brightness` | `Status() -> s`, `Set(i)`, `Adjust(i)`, `SetAuto(b)` | `BrightnessUpdated(s)` | `m3e-gtk3-shell` Quick Settings / OSD |
+| `org.termux.QsNative.Bluetooth` | `Status() -> s`, `Toggle(s)`, `OpenSettings()` | `BluetoothUpdated(s)` | `m3e-gtk3-shell` Quick Settings / Status |
+| `org.termux.QsNative.Clipboard` | `List(i) -> s`, `Select(s)`, `Delete(s)`, `Clear()` | `ClipboardUpdated(s)` | `m3e-gtk3-shell` Clipboard panel |
+| `org.termux.QsNative.Power` | `Capabilities() -> s`, `Logout()`, `Reboot()`, `Shutdown()`, `Sleep()` | — | `m3e-gtk3-shell` Power dialog |
 
 ---
 
@@ -59,9 +63,11 @@ Instead of 14 separate CLI invocations / separate long-running helper processes:
    - Connect to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` via `net.Dial("unix", ...)`, bind `ext_workspace_manager_v1`, emit `WorkspacesUpdated`, and wire `ActivateWorkspace`.
 7. **X11 Cursor & Submenu Watch (`internal/x11/`)**
    - Connect to `TermuxX11SocketPath` (e.g., via `github.com/jezek/xgb` or pure-Go X11 wire) for `XFixes` cursor hiding and `XInput2` `XI_RawButtonPress` -> `SubmenuClose`.
-8. **PulseAudio Stream (`internal/audio/`)**
-   - Implement event-driven PulseAudio sink watcher (`B2`) emitting `AudioUpdated`.
-9. **Deployment & CI Integration (when ready)**
+8. **PulseAudio Stream & Controls (`internal/audio/`)**
+   - Implement event-driven PulseAudio sink watcher (`B2`) emitting `AudioUpdated`, plus `SetVolume`, `AdjustVolume`, and `ToggleMute`.
+9. **Shell Widget Backends (`internal/brightness/`, `internal/bluetooth/`, `internal/clipboard/`, `internal/power/`, `Wayland.Windows`)**
+   - Implement screen brightness control (`BrightnessUpdated`), Android Bluetooth status/toggle (`BluetoothUpdated`), `cliphist` clipboard manager (`ClipboardUpdated`), Sway/Android power actions, and Sway IPC window tracking (`WindowsUpdated`) for `m3e-gtk3-shell`.
+10. **Deployment & CI Integration (when ready)**
    - Add `_build_go_helpers` in `configure.py`, update `dotfiles/quickshell/` + `start-wayland.sh` / `start-x11.sh` to start `qs-native-go daemon` and talk over `org.termux.QsNative`, and replace `.github/workflows/build-qs-native.yml` with `GOOS=android GOARCH=arm64 go build`.
 
 ---

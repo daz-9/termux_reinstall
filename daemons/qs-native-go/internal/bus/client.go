@@ -39,15 +39,33 @@ func (c *Client) CallVoid(ctx context.Context, iface, method string, args ...any
 }
 
 // Subscribe listens for a D-Bus signal on the singular socket and invokes handler for each event.
-//
-// TODO(exercise): Implement signal match rules via conn.AddMatchSignal and stream
-// payloads to stdout for CLI compatibility (`sys-diag`, `media-stream`, `wl-workspaces`).
 func (c *Client) Subscribe(ctx context.Context, iface, signalName string, handler func(body []any)) error {
-	_ = ctx
-	_ = iface
-	_ = signalName
-	_ = handler
-	return fmt.Errorf("bus.Client.Subscribe: %s", ErrNotImplemented.Error())
+	if err := c.conn.AddMatchSignal(
+		dbus.WithMatchObjectPath(ObjectPath),
+		dbus.WithMatchInterface(iface),
+		dbus.WithMatchMember(signalName),
+	); err != nil {
+		return fmt.Errorf("add match signal %s.%s: %w", iface, signalName, err)
+	}
+
+	ch := make(chan *dbus.Signal, 32)
+	c.conn.Signal(ch)
+	defer c.conn.RemoveSignal(ch)
+
+	target := iface + "." + signalName
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case sig, ok := <-ch:
+			if !ok {
+				return nil
+			}
+			if sig != nil && sig.Path == ObjectPath && sig.Name == target && handler != nil {
+				handler(sig.Body)
+			}
+		}
+	}
 }
 
 // Close closes the D-Bus connection.

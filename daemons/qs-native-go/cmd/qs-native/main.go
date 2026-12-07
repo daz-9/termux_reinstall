@@ -2,19 +2,28 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/termux-reinstall/qs-native-go/internal/androidstatus"
 	"github.com/termux-reinstall/qs-native-go/internal/audio"
+	"github.com/termux-reinstall/qs-native-go/internal/bluetooth"
+	"github.com/termux-reinstall/qs-native-go/internal/brightness"
 	"github.com/termux-reinstall/qs-native-go/internal/bus"
+	"github.com/termux-reinstall/qs-native-go/internal/clipboard"
 	"github.com/termux-reinstall/qs-native-go/internal/notifications"
+	"github.com/termux-reinstall/qs-native-go/internal/power"
 	"github.com/termux-reinstall/qs-native-go/internal/rish"
 	"github.com/termux-reinstall/qs-native-go/internal/sysdiag"
+	"github.com/termux-reinstall/qs-native-go/internal/types"
+	"github.com/termux-reinstall/qs-native-go/internal/ui"
 	"github.com/termux-reinstall/qs-native-go/internal/weather"
 	"github.com/termux-reinstall/qs-native-go/internal/wifi"
 	"github.com/termux-reinstall/qs-native-go/internal/wlworkspaces"
@@ -22,7 +31,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: qs-native-go [--dbus-addr ADDR] <daemon|cpu|sys-diag|hide-cursor|submenu-watch|wl-workspaces|media-stream|media-status|focus-status|focus-toggle|calendar|android-status|wifi|notifications|weather|audio-stream>")
+	fmt.Fprintln(os.Stderr, "usage: qs-native-go [--dbus-addr ADDR] <daemon|cpu|battery|sys-diag|hide-cursor|submenu-watch|wl-workspaces|wl-windows|media-stream|media-status|media-action|focus-status|focus-toggle|calendar|android-status|wifi|notifications|weather|audio|audio-stream|brightness|bluetooth|clipboard|power|ui|ui-stream>")
 }
 
 func main() {
@@ -72,6 +81,11 @@ func runDaemon(ctx context.Context, dbusAddr string) error {
 	wlSvc := wlworkspaces.New()
 	x11Svc := x11.New()
 	audioSvc := audio.New()
+	brightnessSvc := brightness.New(rishSvc.Pipe())
+	btSvc := bluetooth.New(rishSvc.Pipe())
+	clipSvc := clipboard.New()
+	powerSvc := power.New(rishSvc.Pipe())
+	uiSvc := ui.New()
 
 	srv, err := bus.Start(ctx, dbusAddr, bus.Handlers{
 		System:        sysSvc,
@@ -83,11 +97,23 @@ func runDaemon(ctx context.Context, dbusAddr string) error {
 		Wayland:       wlSvc,
 		X11:           x11Svc,
 		Audio:         audioSvc,
+		Brightness:    brightnessSvc,
+		Bluetooth:     btSvc,
+		Clipboard:     clipSvc,
+		Power:         powerSvc,
+		Ui:            uiSvc,
 	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = srv.Close() }()
+
+	x11Svc.SetEmitter(func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceX11, sig, vals...)
+	})
+	uiSvc.SetEmitter(func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceUi, sig, vals...)
+	})
 
 	go sysSvc.Run(ctx, func(sig string, vals ...any) error {
 		return srv.Emit(bus.IfaceSystem, sig, vals...)
@@ -95,11 +121,23 @@ func runDaemon(ctx context.Context, dbusAddr string) error {
 	go rishSvc.Run(ctx, func(sig string, vals ...any) error {
 		return srv.Emit(bus.IfaceRish, sig, vals...)
 	})
+	go notifSvc.Run(ctx, func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceNotifications, sig, vals...)
+	})
 	go wlSvc.Run(ctx, func(sig string, vals ...any) error {
 		return srv.Emit(bus.IfaceWayland, sig, vals...)
 	})
 	go audioSvc.Run(ctx, func(sig string, vals ...any) error {
 		return srv.Emit(bus.IfaceAudio, sig, vals...)
+	})
+	go brightnessSvc.Run(ctx, func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceBrightness, sig, vals...)
+	})
+	go btSvc.Run(ctx, func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceBluetooth, sig, vals...)
+	})
+	go clipSvc.Run(ctx, func(sig string, vals ...any) error {
+		return srv.Emit(bus.IfaceClipboard, sig, vals...)
 	})
 
 	<-ctx.Done()
@@ -115,24 +153,59 @@ func runClient(ctx context.Context, dbusAddr, sub string, args []string) error {
 
 	switch sub {
 	case "cpu":
+		if len(args) > 0 && args[0] == "--polybar" {
+			return runPolybarCPU(ctx, c)
+		}
 		return printStringCall(c.CallString(ctx, bus.IfaceSystem, "CpuSnapshot"))
+	case "battery":
+		return runBattery(ctx, c, len(args) > 0 && args[0] == "--polybar")
 	case "sys-diag":
+		if out, err := c.CallString(ctx, bus.IfaceSystem, "SysDiagSnapshot"); err == nil && out != "" {
+			fmt.Println(out)
+		}
 		return c.Subscribe(ctx, bus.IfaceSystem, "SysDiagUpdated", printFirstArg)
 	case "hide-cursor":
+		if len(args) > 0 && args[0] == "stop" {
+			return c.CallVoid(ctx, bus.IfaceX11, "StopHideCursor")
+		}
 		return c.CallVoid(ctx, bus.IfaceX11, "StartHideCursor")
 	case "submenu-watch":
-		return c.CallVoid(ctx, bus.IfaceX11, "StartSubmenuWatch", args)
+		return runSubmenuWatch(ctx, c, args)
 	case "wl-workspaces":
+		if out, err := c.CallString(ctx, bus.IfaceWayland, "Workspaces"); err == nil && out != "" {
+			fmt.Println(out)
+		}
 		return c.Subscribe(ctx, bus.IfaceWayland, "WorkspacesUpdated", printFirstArg)
+	case "wl-windows":
+		if out, err := c.CallString(ctx, bus.IfaceWayland, "Windows"); err == nil && out != "" {
+			fmt.Println(out)
+		}
+		return c.Subscribe(ctx, bus.IfaceWayland, "WindowsUpdated", printFirstArg)
 	case "media-stream":
+		if out, err := c.CallString(ctx, bus.IfaceRish, "MediaStatus"); err == nil && out != "" {
+			fmt.Println(out)
+		}
 		return c.Subscribe(ctx, bus.IfaceRish, "MediaUpdated", printFirstArg)
 	case "media-status":
 		return printStringCall(c.CallString(ctx, bus.IfaceRish, "MediaStatus"))
+	case "media-action":
+		if len(args) < 1 {
+			return fmt.Errorf("media-action requires an action (play-pause|next|prev)")
+		}
+		return c.CallVoid(ctx, bus.IfaceRish, "MediaAction", args[0])
 	case "focus-status":
 		return printStringCall(c.CallString(ctx, bus.IfaceRish, "FocusStatus"))
 	case "focus-toggle":
 		return printStringCall(c.CallString(ctx, bus.IfaceRish, "FocusToggle"))
 	case "calendar":
+		if len(args) >= 2 {
+			startMs, err1 := strconv.ParseInt(args[0], 10, 64)
+			endMs, err2 := strconv.ParseInt(args[1], 10, 64)
+			if err1 != nil || err2 != nil {
+				return fmt.Errorf("invalid calendar range %v", args[:2])
+			}
+			return printStringCall(c.CallString(ctx, bus.IfaceRish, "CalendarRange", startMs, endMs))
+		}
 		days := int32(7)
 		if len(args) > 0 {
 			if n, convErr := strconv.Atoi(args[0]); convErr == nil {
@@ -148,8 +221,28 @@ func runClient(ctx context.Context, dbusAddr, sub string, args []string) error {
 		return dispatchNotifications(ctx, c, args)
 	case "weather":
 		return printStringCall(c.CallString(ctx, bus.IfaceWeather, "Current"))
+	case "audio":
+		return dispatchAudio(ctx, c, args)
 	case "audio-stream":
+		if out, err := c.CallString(ctx, bus.IfaceAudio, "Status"); err == nil && out != "" {
+			fmt.Println(out)
+		}
 		return c.Subscribe(ctx, bus.IfaceAudio, "AudioUpdated", printFirstArg)
+	case "brightness":
+		return dispatchBrightness(ctx, c, args)
+	case "bluetooth":
+		return dispatchBluetooth(ctx, c, args)
+	case "clipboard":
+		return dispatchClipboard(ctx, c, args)
+	case "power":
+		return dispatchPower(ctx, c, args)
+	case "ui":
+		if len(args) < 1 {
+			return fmt.Errorf("ui requires an action")
+		}
+		return c.CallVoid(ctx, bus.IfaceUi, "Trigger", args[0])
+	case "ui-stream":
+		return c.Subscribe(ctx, bus.IfaceUi, "UiAction", printFirstArg)
 	default:
 		return fmt.Errorf("unknown subcommand %q", sub)
 	}
@@ -193,6 +286,9 @@ func dispatchWifi(ctx context.Context, c *bus.Client, args []string) error {
 		if len(args) < 2 {
 			return fmt.Errorf("wifi connect requires an SSID")
 		}
+		if len(args) >= 3 {
+			return c.CallVoid(ctx, bus.IfaceWifi, "ConnectWithSecurity", args[1], args[2])
+		}
 		return c.CallVoid(ctx, bus.IfaceWifi, "Connect", args[1])
 	case "settings":
 		return c.CallVoid(ctx, bus.IfaceWifi, "OpenSettings")
@@ -219,8 +315,155 @@ func dispatchNotifications(ctx context.Context, c *bus.Client, args []string) er
 			return fmt.Errorf("notifications open requires a package name")
 		}
 		return c.CallVoid(ctx, bus.IfaceNotifications, "Open", args[1])
+	case "dismiss-all":
+		return c.CallVoid(ctx, bus.IfaceNotifications, "DismissAll")
 	default:
 		return fmt.Errorf("unknown notifications action %q", action)
+	}
+}
+
+func dispatchAudio(ctx context.Context, c *bus.Client, args []string) error {
+	action := "status"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "status":
+		return printStringCall(c.CallString(ctx, bus.IfaceAudio, "Status"))
+	case "stream":
+		if out, err := c.CallString(ctx, bus.IfaceAudio, "Status"); err == nil && out != "" {
+			fmt.Println(out)
+		}
+		return c.Subscribe(ctx, bus.IfaceAudio, "AudioUpdated", printFirstArg)
+	case "mute":
+		return c.CallVoid(ctx, bus.IfaceAudio, "ToggleMute")
+	case "set":
+		if len(args) < 2 {
+			return fmt.Errorf("audio set requires a percentage")
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid volume percentage %q: %w", args[1], err)
+		}
+		return c.CallVoid(ctx, bus.IfaceAudio, "SetVolume", int32(n))
+	case "adjust":
+		if len(args) < 2 {
+			return fmt.Errorf("audio adjust requires a delta")
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid volume delta %q: %w", args[1], err)
+		}
+		return c.CallVoid(ctx, bus.IfaceAudio, "AdjustVolume", int32(n))
+	default:
+		return fmt.Errorf("unknown audio action %q", action)
+	}
+}
+
+func dispatchBrightness(ctx context.Context, c *bus.Client, args []string) error {
+	action := "status"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "status":
+		return printStringCall(c.CallString(ctx, bus.IfaceBrightness, "Status"))
+	case "set":
+		if len(args) < 2 {
+			return fmt.Errorf("brightness set requires a percentage")
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid brightness percentage %q: %w", args[1], err)
+		}
+		return c.CallVoid(ctx, bus.IfaceBrightness, "Set", int32(n))
+	case "adjust":
+		if len(args) < 2 {
+			return fmt.Errorf("brightness adjust requires a delta")
+		}
+		n, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("invalid brightness delta %q: %w", args[1], err)
+		}
+		return c.CallVoid(ctx, bus.IfaceBrightness, "Adjust", int32(n))
+	case "auto":
+		enabled := len(args) > 1 && (args[1] == "on" || args[1] == "true" || args[1] == "1")
+		return c.CallVoid(ctx, bus.IfaceBrightness, "SetAuto", enabled)
+	default:
+		return fmt.Errorf("unknown brightness action %q", action)
+	}
+}
+
+func dispatchBluetooth(ctx context.Context, c *bus.Client, args []string) error {
+	action := "status"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "status":
+		return printStringCall(c.CallString(ctx, bus.IfaceBluetooth, "Status"))
+	case "toggle":
+		target := "toggle"
+		if len(args) > 1 {
+			target = args[1]
+		}
+		return c.CallVoid(ctx, bus.IfaceBluetooth, "Toggle", target)
+	case "settings":
+		return c.CallVoid(ctx, bus.IfaceBluetooth, "OpenSettings")
+	default:
+		return fmt.Errorf("unknown bluetooth action %q", action)
+	}
+}
+
+func dispatchClipboard(ctx context.Context, c *bus.Client, args []string) error {
+	action := "list"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "list":
+		limit := int32(50)
+		if len(args) > 1 {
+			if n, err := strconv.Atoi(args[1]); err == nil {
+				limit = int32(n)
+			}
+		}
+		return printStringCall(c.CallString(ctx, bus.IfaceClipboard, "List", limit))
+	case "select":
+		if len(args) < 2 {
+			return fmt.Errorf("clipboard select requires an id")
+		}
+		return c.CallVoid(ctx, bus.IfaceClipboard, "Select", args[1])
+	case "delete":
+		if len(args) < 2 {
+			return fmt.Errorf("clipboard delete requires an id")
+		}
+		return c.CallVoid(ctx, bus.IfaceClipboard, "Delete", args[1])
+	case "clear":
+		return c.CallVoid(ctx, bus.IfaceClipboard, "Clear")
+	default:
+		return fmt.Errorf("unknown clipboard action %q", action)
+	}
+}
+
+func dispatchPower(ctx context.Context, c *bus.Client, args []string) error {
+	action := "capabilities"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	switch action {
+	case "capabilities":
+		return printStringCall(c.CallString(ctx, bus.IfacePower, "Capabilities"))
+	case "logout":
+		return c.CallVoid(ctx, bus.IfacePower, "Logout")
+	case "reboot":
+		return c.CallVoid(ctx, bus.IfacePower, "Reboot")
+	case "shutdown":
+		return c.CallVoid(ctx, bus.IfacePower, "Shutdown")
+	case "sleep":
+		return c.CallVoid(ctx, bus.IfacePower, "Sleep")
+	default:
+		return fmt.Errorf("unknown power action %q", action)
 	}
 }
 
@@ -236,4 +479,96 @@ func printFirstArg(body []any) {
 	if len(body) > 0 {
 		fmt.Println(body[0])
 	}
+}
+
+func formatPolybarCPU(pct uint8) string {
+	col := "#94e2d5"
+	if pct >= 80 {
+		col = "#f38ba8"
+	} else if pct >= 50 {
+		col = "#fab387"
+	}
+	return fmt.Sprintf("%%{F%s}\uf4bc%%{F-} %d%%", col, pct)
+}
+
+func runPolybarCPU(ctx context.Context, c *bus.Client) error {
+	if out, err := c.CallString(ctx, bus.IfaceSystem, "SysDiagSnapshot"); err == nil && out != "" {
+		var pl types.SysDiagPayload
+		if json.Unmarshal([]byte(out), &pl) == nil {
+			fmt.Println(formatPolybarCPU(pl.CPU))
+		}
+	}
+	return c.Subscribe(ctx, bus.IfaceSystem, "SysDiagUpdated", func(body []any) {
+		if len(body) == 0 {
+			return
+		}
+		js, ok := body[0].(string)
+		if !ok {
+			return
+		}
+		var pl types.SysDiagPayload
+		if json.Unmarshal([]byte(js), &pl) == nil {
+			fmt.Println(formatPolybarCPU(pl.CPU))
+		}
+	})
+}
+
+func runBattery(ctx context.Context, c *bus.Client, polybar bool) error {
+	out, err := c.CallString(ctx, bus.IfaceSystem, "SysDiagSnapshot")
+	if err != nil {
+		if polybar {
+			fmt.Println("BAT --")
+			return nil
+		}
+		return err
+	}
+	var pl types.SysDiagPayload
+	if err := json.Unmarshal([]byte(out), &pl); err != nil {
+		if polybar {
+			fmt.Println("BAT --")
+			return nil
+		}
+		return err
+	}
+	if !polybar {
+		fmt.Println(out)
+		return nil
+	}
+	if pl.BatPct < 0 {
+		fmt.Println("BAT --")
+		return nil
+	}
+	icon, color := "\uf244", "#f38ba8"
+	switch {
+	case strings.EqualFold(pl.BatStatus, "CHARGING"):
+		icon, color = "\uf0e7", "#a6e3a1"
+	case pl.BatPct >= 85:
+		icon, color = "\uf240", "#a6e3a1"
+	case pl.BatPct >= 60:
+		icon, color = "\uf241", "#94e2d5"
+	case pl.BatPct >= 35:
+		icon, color = "\uf242", "#cdd6f4"
+	case pl.BatPct >= 15:
+		icon, color = "\uf243", "#fab387"
+	}
+	fmt.Printf("%%{F%s}%s %d%%%%{F-}\n", color, icon, pl.BatPct)
+	return nil
+}
+
+func runSubmenuWatch(ctx context.Context, c *bus.Client, args []string) error {
+	if err := c.CallVoid(ctx, bus.IfaceX11, "StartSubmenuWatch", args); err != nil {
+		return err
+	}
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = c.CallVoid(stopCtx, bus.IfaceX11, "StopSubmenuWatch")
+		cancel()
+	}()
+
+	subCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	return c.Subscribe(subCtx, bus.IfaceX11, "SubmenuClose", func(_ []any) {
+		fmt.Println("CLOSE")
+		cancel()
+	})
 }

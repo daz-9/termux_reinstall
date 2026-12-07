@@ -5,6 +5,7 @@ package types
 
 type SysDiagPayload struct {
 	CPU       uint8    `json:"cpu"`
+	GPU       int      `json:"gpu"`
 	MemUsed   string   `json:"mem_used"`
 	MemTotal  string   `json:"mem_total"`
 	MemPct    uint8    `json:"mem_pct"`
@@ -19,32 +20,36 @@ type SysDiagPayload struct {
 }
 
 type CalendarEvent struct {
-	Title  string `json:"title"`
-	BeginMs int64 `json:"begin_ms"`
-	EndMs   int64 `json:"end_ms"`
-	AllDay  bool  `json:"all_day"`
-	CalID   int   `json:"cal_id"`
+	Title   string `json:"title"`
+	BeginMs int64  `json:"begin_ms"`
+	EndMs   int64  `json:"end_ms"`
+	AllDay  bool   `json:"all_day"`
+	CalID   int    `json:"cal_id"`
 }
 
 type CalendarPayload struct {
-	Kind   string          `json:"kind"`
-	OK     bool            `json:"ok"`
-	Events []CalendarEvent `json:"events"`
+	Kind    string          `json:"kind"`
+	OK      bool            `json:"ok"`
+	StartMs int64           `json:"start_ms,omitempty"`
+	EndMs   int64           `json:"end_ms,omitempty"`
+	Events  []CalendarEvent `json:"events"`
 }
 
 type MediaPayload struct {
-	Kind      string `json:"kind"`
-	Available bool   `json:"available"`
-	Playing   bool   `json:"playing"`
-	State     string `json:"state"`
-	Package   string `json:"package"`
-	App       string `json:"app"`
-	Tag       string `json:"tag"`
-	Title     string `json:"title"`
-	Artist    string `json:"artist"`
-	Album     string `json:"album"`
-	PosSec    int64  `json:"pos_sec"`
-	PosText   string `json:"pos_text"`
+	Kind        string `json:"kind"`
+	Available   bool   `json:"available"`
+	Playing     bool   `json:"playing"`
+	State       string `json:"state"`
+	Package     string `json:"package"`
+	App         string `json:"app"`
+	Tag         string `json:"tag"`
+	Title       string `json:"title"`
+	Artist      string `json:"artist"`
+	Album       string `json:"album"`
+	PosSec      int64  `json:"pos_sec"`
+	PosText     string `json:"pos_text"`
+	DurationSec int64  `json:"duration_sec,omitempty"`
+	ArtPath     string `json:"art_path,omitempty"`
 }
 
 type FocusPayload struct {
@@ -163,4 +168,60 @@ type AudioPayload struct {
 	VolumePct int    `json:"volume_pct"`
 	Muted     bool   `json:"muted"`
 	Sink      string `json:"sink"`
+}
+
+type WindowItem struct {
+	ID        string `json:"id"`
+	AppID     string `json:"app_id"`
+	Title     string `json:"title"`
+	Workspace string `json:"workspace"`
+	Focused   bool   `json:"focused"`
+	Urgent    bool   `json:"urgent"`
+}
+
+type WindowsPayload struct {
+	FocusedID string       `json:"focused_id"`
+	Windows   []WindowItem `json:"windows"`
+}
+
+type BrightnessPayload struct {
+	OK   bool `json:"ok"`
+	Pct  int  `json:"pct"`
+	Raw  int  `json:"raw"`
+	Max  int  `json:"max"`
+	Auto bool `json:"auto"`
+}
+
+type BluetoothDevice struct {
+	Address    string `json:"address"`
+	Name       string `json:"name"`
+	Connected  bool   `json:"connected"`
+	BatteryPct int    `json:"battery_pct,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+}
+
+type BluetoothStatusPayload struct {
+	OK        bool              `json:"ok"`
+	Enabled   bool              `json:"enabled"`
+	Connected bool              `json:"connected"`
+	Devices   []BluetoothDevice `json:"devices"`
+}
+
+type ClipboardEntry struct {
+	ID      string `json:"id"`
+	Preview string `json:"preview"`
+	MIME    string `json:"mime"`
+	IsImage bool   `json:"is_image"`
+}
+
+type ClipboardPayload struct {
+	OK      bool             `json:"ok"`
+	Entries []ClipboardEntry `json:"entries"`
+}
+
+type PowerCapabilitiesPayload struct {
+	CanLogout   bool `json:"can_logout"`
+	CanReboot   bool `json:"can_reboot"`
+	CanShutdown bool `json:"can_shutdown"`
+	CanSleep    bool `json:"can_sleep"`
 }

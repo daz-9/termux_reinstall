@@ -53,7 +53,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`--native-egl`** *(default for `swayfx`)* | `Termux:GUI` | `gles2` (SceneFX) | Android vendor `/system/lib64/lib{EGL,GLESv2}.so` | **Zero-copy** (`AHardwareBuffer` -> `EGLImageKHR` -> `SurfaceFlinger`) | Any ARM64 Android GPU exposing the required EGL/GLES extensions (tested on Mali-G68) |
 | **`--tgui`** | `Termux:GUI` | `pixman` *(or Zink/PanVK if `swayfx`)* | CPU software *(or Zink/PanVK)* | CPU render / `glReadPixels` -> `AHardwareBuffer` lock/upload | Any GPU (`pixman`); Mali-only for PanVK |
-| **`--x11`** | `Termux:X11` | `gles2` (`swayfx`) / `pixman` (`sway`, `labwc`) | Mesa Zink -> PanVK Vulkan | `GLES2 -> GL -> Zink -> PanVK` -> damage-clipped `glReadPixels` -> MIT-SHM -> Termux:X11 copy | Mali-only for PanVK/Zink; any GPU for `pixman` |
+| **`--x11`** | `Termux:X11` | `gles2` (`swayfx`) / `pixman` (`sway`) | Mesa Zink -> PanVK Vulkan | `GLES2 -> GL -> Zink -> PanVK` -> damage-clipped `glReadPixels` -> MIT-SHM -> Termux:X11 copy | Mali-only for PanVK/Zink; any GPU for `pixman` |
 
 ---
 
@@ -156,7 +156,7 @@ Every composited frame follows this pipeline with zero CPU pixel readback (`glRe
 ### `desktop-wayland` (`~/start-wayland.sh`) CLI Flags
 
 ```sh
-desktop-wayland [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
+desktop-wayland [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
 ```
 
 | Flag | Effect |
@@ -230,11 +230,11 @@ python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui         # liv
 `start-wayland.sh` automatically drops back from `--native-egl` to standard `--tgui` if any of the following hold:
 - `/system/lib64/libEGL.so` or `/system/lib64/libGLESv2.so` is unreadable.
 - `~/.local/lib/libwlroots*.so*` does not contain the `SWAYFX_NATIVE_EGL` symbol (unless `SWAYFX_NATIVE_EGL_FORCE=1`).
-- A non-`swayfx` compositor (`sway` or `labwc`) or `--renderer=pixman` is requested.
+- A non-`swayfx` compositor (`sway`) or `--renderer=pixman` is requested.
 
 Manual escape hatches:
 - `desktop-wayland --tgui` — `Termux:GUI` without native EGL.
-- `desktop-wayland --x11` — legacy `Termux:X11` backend (Zink + PanVK for `swayfx`, `pixman` for `sway`/`labwc`).
+- `desktop-wayland --x11` — legacy `Termux:X11` backend (Zink + PanVK for `swayfx`, `pixman` for `sway`).
 
 ### Common Issues
 

@@ -11,4 +11,5 @@ CalendarCard 1.0 CalendarCard.qml
 AgendaCard 1.0 AgendaCard.qml
 WidgetsDrawerContent 1.0 WidgetsDrawerContent.qml
 NotificationsDrawerContent 1.0 NotificationsDrawerContent.qml
+QuickSettingsDrawerContent 1.0 QuickSettingsDrawerContent.qml
 SessionMenuContent 1.0 SessionMenuContent.qml

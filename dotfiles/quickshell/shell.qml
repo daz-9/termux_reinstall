@@ -7,6 +7,8 @@ import "./components"
 ShellRoot {
     id: root
 
+    readonly property string qsGoBin: Quickshell.env("HOME") + "/.local/bin/qs-native-go"
+
     ListModel {
         id: desktopModel
         ListElement { num: 1; focused: true; occupied: false; urgent: false }
@@ -49,12 +51,6 @@ ShellRoot {
 
     function runCmd(cmd) {
         Quickshell.execDetached(cmd);
-    }
-
-    function refreshAudio() {
-        if (!audioPollProc.running) {
-            audioPollProc.running = true;
-        }
     }
 
     function toggleWidgets() {
@@ -224,7 +220,7 @@ ShellRoot {
     Process {
         id: submenuWatcher
         command: [
-            Quickshell.env("HOME") + "/.local/bin/qs-native",
+            root.qsGoBin,
             "submenu-watch",
             String(dockWindow.width),
             String(dockWindow.height > 0 ? dockWindow.height : 1508),
@@ -252,51 +248,18 @@ ShellRoot {
     }
 
     Process {
-        id: audioPollProc
-        command: ["sh", "-c", "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null; echo ---; pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null"]
-        running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const sections = this.text.split("---");
-                if (sections.length >= 1) {
-                    const m = sections[0].match(/([0-9]+)%/);
-                    if (m) root.volumePct = parseInt(m[1], 10);
-                }
-                if (sections.length >= 2) {
-                    root.muted = (sections[1].indexOf("yes") >= 0);
-                }
-            }
-        }
-    }
-
-    Process {
-        id: pactlSubProc
-        command: ["pactl", "subscribe"]
+        id: audioStreamProc
+        command: [root.qsGoBin, "audio-stream"]
         running: true
         stdout: SplitParser {
             onRead: line => {
-                if (line.indexOf("on sink") >= 0) {
-                    root.refreshAudio();
-                }
+                try {
+                    const d = JSON.parse((line || "").trim() || "{}");
+                    if (d.volume_pct !== undefined) root.volumePct = Number(d.volume_pct) || 0;
+                    if (d.muted !== undefined) root.muted = Boolean(d.muted);
+                } catch (e) {}
             }
         }
-    }
-
-    Timer {
-        interval: 10000
-        running: !pactlSubProc.running
-        repeat: true
-        onTriggered: {
-            pactlSubProc.running = true;
-            root.refreshAudio();
-        }
-    }
-
-    Timer {
-        id: audioSyncDelay
-        interval: 150
-        repeat: false
-        onTriggered: root.refreshAudio()
     }
 
     PanelWindow {
@@ -571,10 +534,7 @@ ShellRoot {
                         iconText: "󰐕"
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "adjust", "5"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 46 : 66
@@ -582,20 +542,14 @@ ShellRoot {
                         subText: root.muted ? "MUTE" : (root.volumePct + "%")
                         iconColor: root.muted ? Theme.colRed : Theme.colGreen
                         iconSize: dockWindow.compactDock ? 20 : 24
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "mute"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 34 : 50
                         iconText: "󰍴"
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "adjust", "-5"])
                     }
 
                     DockButton {

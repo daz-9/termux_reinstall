@@ -32,9 +32,13 @@ for arg in "$@"; do
     --quickshell) SHELL_UI="quickshell" ;;
     --shell=*)    SHELL_UI="${arg#--shell=}" ;;
     --renderer=*) USER_RENDERER="${arg#--renderer=}" ;;
-    swayfx|sway|labwc) WM="$arg" ;;
+    swayfx|sway) WM="$arg" ;;
+    labwc)
+      echo "[-] labwc is deprecated; use swayfx or sway instead" >&2
+      exit 1
+      ;;
     -h|--help)
-      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]"
+      echo "Usage: $(basename "$0") [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]"
       exit 0
       ;;
   esac
@@ -131,22 +135,29 @@ restore_root_boost() {
 
 cleanup() {
   restore_root_boost
-  kill_procs quickshell qs-native shoji-bar-4 swaybg swayfx sway labwc Xwayland polybar sxhkd bspwm termux-x11
-  rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock
+  kill_procs quickshell qs-native shoji-bar-4 swaybg swayfx sway Xwayland polybar sxhkd bspwm termux-x11
+  pkill -f "qs-native-go" 2>/dev/null || true
+  if command -v su >/dev/null 2>&1; then
+    su -c 'pkill -x tgui-evdev-kbd 2>/dev/null || true' >/dev/null 2>&1 || true
+  fi
+  rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/swayfx-evdev-kbd.sock "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock "$XDG_RUNTIME_DIR"/qs-native.dbus
 }
 trap cleanup EXIT INT TERM
 
 # Clean stale sessions before launching
 HAD_STALE=0
-for proc in quickshell qs-native shoji-bar-4 swaybg swayfx sway labwc Xwayland polybar fastcompmgr sxhkd bspwm termux-x11; do
+for proc in quickshell qs-native shoji-bar-4 swaybg swayfx sway Xwayland polybar fastcompmgr sxhkd bspwm termux-x11; do
   if pkill -x "$proc" 2>/dev/null; then
     HAD_STALE=1
   fi
 done
+if pkill -f "qs-native-go" 2>/dev/null; then
+  HAD_STALE=1
+fi
 if pkill -f "com.termux.x11 ${DISPLAY}" 2>/dev/null; then
   HAD_STALE=1
 fi
-rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock
+rm -f "$XDG_RUNTIME_DIR/.X11-unix/X${DISP_NUM}" "$XDG_RUNTIME_DIR/.X${DISP_NUM}-lock" "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/swayfx-evdev-kbd.sock "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock "$XDG_RUNTIME_DIR"/qs-native.dbus
 if ! pgrep -x chrome >/dev/null 2>&1; then
   rm -f "$XDG_CONFIG_HOME/chromium/SingletonLock" "$XDG_CONFIG_HOME/chromium/SingletonSocket" "$XDG_CONFIG_HOME/chromium/SingletonCookie"
 fi
@@ -155,14 +166,10 @@ fi
 if ! command -v "$WM" >/dev/null 2>&1; then
   if [ "$WM" = "swayfx" ] && command -v sway >/dev/null 2>&1; then
     WM="sway"
-  elif command -v swayfx >/dev/null 2>&1; then
+  elif [ "$WM" = "sway" ] && command -v swayfx >/dev/null 2>&1; then
     WM="swayfx"
-  elif [ "$WM" != "labwc" ] && command -v labwc >/dev/null 2>&1; then
-    WM="labwc"
-  elif [ "$WM" = "labwc" ] && command -v sway >/dev/null 2>&1; then
-    WM="sway"
   else
-    echo "[-] Neither swayfx, sway, nor labwc is installed"
+    echo "[-] Neither swayfx nor sway is installed"
     exit 1
   fi
 fi
@@ -214,12 +221,7 @@ if command -v pulseaudio >/dev/null 2>&1; then
   pulseaudio --start --exit-idle-time=-1 >/dev/null 2>&1 &
 fi
 
-if [ "$WM" = "labwc" ]; then
-  THEME_DIR="$HOME/.themes/Catppuccin-Mocha/openbox-3"
-  mkdir -p "$THEME_DIR"
-  cp -f "$XDG_CONFIG_HOME/labwc/themerc" "$THEME_DIR/themerc" 2>/dev/null || true
-  WM_CMD="$WM -C $XDG_CONFIG_HOME/labwc"
-elif [ "$WM" = "swayfx" ]; then
+if [ "$WM" = "swayfx" ]; then
   WM_CMD="$WM -c $XDG_CONFIG_HOME/swayfx/config"
 else
   WM_CMD="$WM -c $XDG_CONFIG_HOME/sway/config"
@@ -247,20 +249,21 @@ if [ "$BACKEND" = "tgui" ]; then
   if [ "${#TGUI_ENV_ARGS[@]}" -gt 0 ]; then
     if command -v dbus-launch >/dev/null 2>&1; then
       # shellcheck disable=SC2086
-      exec dbus-launch --exit-with-session env "${TGUI_ENV_ARGS[@]}" $WM_CMD
+      dbus-launch --exit-with-session env "${TGUI_ENV_ARGS[@]}" $WM_CMD
     else
       # shellcheck disable=SC2086
-      exec env "${TGUI_ENV_ARGS[@]}" $WM_CMD
+      env "${TGUI_ENV_ARGS[@]}" $WM_CMD
     fi
   else
     if command -v dbus-launch >/dev/null 2>&1; then
       # shellcheck disable=SC2086
-      exec dbus-launch --exit-with-session $WM_CMD
+      dbus-launch --exit-with-session $WM_CMD
     else
       # shellcheck disable=SC2086
-      exec $WM_CMD
+      $WM_CMD
     fi
   fi
+  exit $?
 fi
 
 # Optional root Desktop Boost: place GUI stack in Android top-app cgroups, pin to big cores,
@@ -298,7 +301,7 @@ apply_root_boost() {
         fi
       done
       hex=$(printf "%x" "$mask")
-      for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|labwc|quickshell" 2>/dev/null); do
+      for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|quickshell" 2>/dev/null); do
         [ -w /dev/cpuctl/top-app/cgroup.procs ] && echo "$p" > /dev/cpuctl/top-app/cgroup.procs 2>/dev/null || true
         [ -w /dev/cpuset/top-app/cgroup.procs ] && echo "$p" > /dev/cpuset/top-app/cgroup.procs 2>/dev/null || true
         [ "$mask" -gt 0 ] && taskset -ap "$hex" "$p" >/dev/null 2>&1 || true
@@ -307,7 +310,7 @@ apply_root_boost() {
         [ -w "/proc/$p/oom_score_adj" ] && echo -500 > "/proc/$p/oom_score_adj" 2>/dev/null || true
       done
       if [ -x /data/data/com.termux/files/usr/bin/chrt ]; then
-        for p in $(pgrep -f "com\.termux\.x11|swayfx|sway|labwc" 2>/dev/null); do
+        for p in $(pgrep -f "com\.termux\.x11|swayfx|sway" 2>/dev/null); do
           /data/data/com.termux/files/usr/bin/chrt -f -R -p 1 "$p" >/dev/null 2>&1 || true
         done
       fi

@@ -42,8 +42,18 @@ Rectangle {
                 height: 112
                 radius: 18
                 color: artArea.pressed ? Theme.colBlue : Theme.colSurface1
+                Image {
+                    id: compactArtImg
+                    anchors.fill: parent
+                    source: hub.mediaArtPath.length > 0 ? ("file://" + hub.mediaArtPath) : ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: false
+                    visible: status === Image.Ready
+                }
                 Text {
                     anchors.centerIn: parent
+                    visible: compactArtImg.status !== Image.Ready
                     text: hub.mediaPackage.indexOf("spotify") >= 0 ? "󰓇" : "󰎄"
                     color: artArea.pressed ? Theme.colDark : (hub.mediaPackage.indexOf("spotify") >= 0 ? Theme.colGreen : (hub.mediaPlaying ? Theme.colBlue : Theme.colSubtext))
                     font.family: Theme.uiFont
@@ -51,6 +61,7 @@ Rectangle {
                 }
                 MouseArea {
                     id: artArea
+                    z: 2
                     property bool _held: false
                     anchors.fill: parent
                     pressAndHoldInterval: 380
@@ -258,8 +269,18 @@ Rectangle {
             color: expArtArea.pressed ? Theme.colBlue : Theme.colPopupBase
             border.color: hub.mediaPlaying ? Theme.colGreen : Theme.colSurface1
             border.width: 2
+            Image {
+                id: expArtImg
+                anchors.fill: parent
+                source: hub.mediaArtPath.length > 0 ? ("file://" + hub.mediaArtPath) : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: false
+                visible: status === Image.Ready
+            }
             Text {
                 anchors.centerIn: parent
+                visible: expArtImg.status !== Image.Ready
                 text: hub.mediaPackage.indexOf("spotify") >= 0 ? "󰓇" : "󰎄"
                 color: expArtArea.pressed ? Theme.colDark : (hub.mediaPackage.indexOf("spotify") >= 0 ? Theme.colGreen : (hub.mediaPlaying ? Theme.colBlue : Theme.colSubtext))
                 font.family: Theme.uiFont
@@ -267,6 +288,7 @@ Rectangle {
             }
             MouseArea {
                 id: expArtArea
+                z: 2
                 property bool _held: false
                 anchors.fill: parent
                 pressAndHoldInterval: 380

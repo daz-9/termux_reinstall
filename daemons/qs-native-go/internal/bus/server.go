@@ -20,6 +20,11 @@ type Handlers struct {
 	Wayland       any
 	X11           any
 	Audio         any
+	Brightness    any
+	Bluetooth     any
+	Clipboard     any
+	Power         any
+	Ui            any
 }
 
 // Server owns the single D-Bus connection, claims BusName, exports all interfaces,
@@ -58,8 +63,14 @@ func Start(ctx context.Context, addr string, h Handlers) (*Server, error) {
 		{IfaceWayland, h.Wayland},
 		{IfaceX11, h.X11},
 		{IfaceAudio, h.Audio},
+		{IfaceBrightness, h.Brightness},
+		{IfaceBluetooth, h.Bluetooth},
+		{IfaceClipboard, h.Clipboard},
+		{IfacePower, h.Power},
+		{IfaceUi, h.Ui},
 	}
 
+	ifaces := make([]introspect.Interface, 0, len(exports)+1)
 	for _, ex := range exports {
 		if ex.impl == nil {
 			continue
@@ -68,12 +79,17 @@ func Start(ctx context.Context, addr string, h Handlers) (*Server, error) {
 			_ = conn.Close()
 			return nil, fmt.Errorf("export %s: %w", ex.iface, err)
 		}
+		ifaces = append(ifaces, introspect.Interface{
+			Name:    ex.iface,
+			Methods: introspect.Methods(ex.impl),
+		})
 	}
+	ifaces = append(ifaces, introspect.IntrospectData)
 
-	// TODO(exercise): Build a combined introspect.Node covering all exported interfaces
-	// and their signals so `gdbus introspect --session -d org.termux.QsNative -o /org/termux/QsNative`
-	// lists every method and signal cleanly.
-	node := &introspect.Node{Name: string(ObjectPath)}
+	node := &introspect.Node{
+		Name:       string(ObjectPath),
+		Interfaces: ifaces,
+	}
 	if err := conn.Export(introspect.NewIntrospectable(node), ObjectPath, "org.freedesktop.DBus.Introspectable"); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("export introspectable: %w", err)

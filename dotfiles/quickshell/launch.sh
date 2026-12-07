@@ -18,6 +18,26 @@ while pgrep -u "$(id -u)" -x quickshell >/dev/null 2>&1; do
   sleep 0.2
 done
 pkill -f "qs-native (media-stream|submenu-watch|sys-diag|wl-workspaces)" 2>/dev/null || true
+pkill -f "qs-native-go" 2>/dev/null || true
+i=0
+while [ "$i" -lt 10 ] && pgrep -u "$(id -u)" -f "qs-native-go" >/dev/null 2>&1; do
+  i=$((i + 1))
+  sleep 0.05
+done
+pkill -9 -f "qs-native-go" 2>/dev/null || true
+
+if [ -x "$HOME/.local/bin/qs-native-go" ] && { [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -n "${QS_NATIVE_DBUS_ADDR:-}" ]; }; then
+  GO_LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/qs-native-go.log"
+  "$HOME/.local/bin/qs-native-go" daemon >> "$GO_LOG" 2>&1 &
+  i=0
+  while [ "$i" -lt 20 ]; do
+    if "$HOME/.local/bin/qs-native-go" cpu >/dev/null 2>&1; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.05
+  done
+fi
 
 LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/quickshell.log"
 quickshell >> "$LOG" 2>&1 &

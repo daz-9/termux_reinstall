@@ -38,7 +38,21 @@ if [ -f "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/hide-cursor.pid" ]; then
   kill "$(cat "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/hide-cursor.pid")" 2>/dev/null || true
   rm -f "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/hide-cursor.pid"
 fi
-if [ -x "$HOME/.local/bin/qs-native" ]; then
+if [ -x "$HOME/.local/bin/qs-native-go" ] && { [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -n "${QS_NATIVE_DBUS_ADDR:-}" ]; }; then
+  if ! "$HOME/.local/bin/qs-native-go" cpu >/dev/null 2>&1; then
+    GO_LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/qs-native-go.log"
+    "$HOME/.local/bin/qs-native-go" daemon >> "$GO_LOG" 2>&1 &
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if "$HOME/.local/bin/qs-native-go" cpu >/dev/null 2>&1; then
+        break
+      fi
+      i=$((i + 1))
+      sleep 0.05
+    done
+  fi
+  "$HOME/.local/bin/qs-native-go" hide-cursor >/dev/null 2>&1 &
+elif [ -x "$HOME/.local/bin/qs-native" ]; then
   "$HOME/.local/bin/qs-native" hide-cursor >/dev/null 2>&1 &
 fi
 

@@ -6,7 +6,7 @@ All desktop GUI assets live under `dotfiles/` and `daemons/`, are deployed/compi
 
 ## 1. Palette (Catppuccin Mocha)
 
-Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `labwc`, `xfce4-terminal`, `foot`, and cursors:
+Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `xfce4-terminal`, `foot`, and cursors:
 
 | Token | Value | Usage |
 | :--- | :--- | :--- |
@@ -41,16 +41,16 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `labwc
 ## 3. Geometry, Radii & Compositing
 
 - **Radii scale:**
-  - Windows (`swayfx`, `labwc`): `corner_radius 24` / `corner-radius = 24`, `2px` `#313244` border (matching the Quickshell left dock)
+  - Windows (`swayfx`, `sway`): `corner_radius 24`, `2px` `#313244` border (matching the Quickshell left dock)
   - Dock container: `24px` (`2px` `#313244` border)
   - Popup container: `22px` (`2px` `#45475a` border)
   - Buttons / workspace pills / Rofi window: `16–18px`
   - Top Polybar: `height = 40pt`, `radius = 16`, `border-size = 8pt` transparent outer margin (`~73px` top strut)
-  - `bspwm` / `sway` / `swayfx` / `labwc`: `window_gap = 12`, `border_width = 2`
+  - `bspwm` / `sway` / `swayfx`: `window_gap = 12`, `border_width = 2`
 - **Transparency & compositors:**
   - X11 (`bspwmrc`) uses `fastcompmgr` for lightweight Termux:X11 compositing.
   - Ensure a compositor is running before launching `quickshell` so translucent ARGB dock/popup surfaces render cleanly.
-  - Wayland (`start-wayland.sh`) defaults to **`swayfx` + `Termux:GUI` + `--native-egl`** (isolated Android vendor `/system/lib64/lib{EGL,GLESv2}.so` via `~/.local/lib/android-egl/` + zero-copy `AHardwareBuffer` `EGLImageKHR` + `EGL_ANDROID_native_fence_sync`, `corner_radius 24`, blur/shadows disabled, with `~/.local/lib/libtgui_fix.so` fixing ABGR format, `WL_OUTPUT_TRANSFORM_FLIPPED_180`, and restoring `LD_LIBRARY_PATH`/`LD_PRELOAD` before `main()` so child Wayland clients stay on Termux Mesa/software). It also supports `--tgui` (Termux:GUI without native EGL), `--x11` (legacy nested Termux:X11 over Zink/PanVK with `WLR_GLES2_NO_DMABUF=1`), and `sway`/`labwc` (`pixman`). Prebuilt patched `wlroots`/`scenefx`/`swayfx` binaries and PanVK tooling live in [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and install into `~/.local`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full `--native-egl` architecture, env vars, and troubleshooting.
+  - Wayland (`start-wayland.sh`) defaults to **`swayfx` + `Termux:GUI` + `--native-egl`** (isolated Android vendor `/system/lib64/lib{EGL,GLESv2}.so` via `~/.local/lib/android-egl/` + zero-copy `AHardwareBuffer` `EGLImageKHR` + `EGL_ANDROID_native_fence_sync`, `corner_radius 24`, blur/shadows disabled, with `~/.local/lib/libtgui_fix.so` fixing ABGR format, `WL_OUTPUT_TRANSFORM_FLIPPED_180`, and restoring `LD_LIBRARY_PATH`/`LD_PRELOAD` before `main()` so child Wayland clients stay on Termux Mesa/software). It also supports `--tgui` (Termux:GUI without native EGL), `--x11` (legacy nested Termux:X11 over Zink/PanVK with `WLR_GLES2_NO_DMABUF=1`), and `sway` (`pixman`). Prebuilt patched `wlroots`/`scenefx`/`swayfx` binaries and PanVK tooling live in [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and install into `~/.local`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full `--native-egl` architecture, env vars, and troubleshooting.
 
 ---
 
@@ -58,7 +58,7 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `labwc
 
 - **Top bar (Polybar on X11; Quickshell `wayland.qml` topbar on Wayland) = read-only statusbar:**
   - X11 (Polybar): left active window title (`xwindow`, truncated at 60 chars); right `cpu`, `memory` (`%gb_used% (%percentage_used%%)`), `battery`, `date`
-  - Wayland (Quickshell `wayland.qml` topbar): left `wmPill` (`SWAYFX` / `SWAY` / `LABWC`) + active window title, centered `clockPill` (`date`), right status pills (`cpu`, `memory`, thermals, `wifi`, `volume`, and `battery` + watts)
+  - Wayland (Quickshell `wayland.qml` topbar): left `wmPill` (`SWAYFX` / `SWAY`) + active window title, centered `clockPill` (`date`), right status pills (`cpu`, `memory`, thermals, `wifi`, `volume`, and `battery` + watts)
   - **Do not** place workspace lists, launchers, or interactive click menus on the top bar.
 - **Left dock (Quickshell) = touch control surface:**
   - Anchored `top left` (`x=0px, y=80px` on X11; `margins.top: 12` below topbar on Wayland), `width=128px`, reserving `128px` left padding (`bspwm` struts + `bspc config left_padding 128`, or layer-shell exclusive zone on Wayland).

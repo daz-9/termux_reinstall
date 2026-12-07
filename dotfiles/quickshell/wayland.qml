@@ -8,7 +8,7 @@ import "./components"
 ShellRoot {
     id: root
 
-    readonly property bool isSway: (Quickshell.env("SWAYSOCK") || "").length > 0
+    readonly property string qsGoBin: Quickshell.env("HOME") + "/.local/bin/qs-native-go"
     readonly property string desktopWm: (Quickshell.env("DESKTOP_WM") || "").toLowerCase()
     ListModel {
         id: desktopModel
@@ -32,11 +32,7 @@ ShellRoot {
     property string batWatts: ""
     property bool wifiOk: false
     property int wifiRate: 0
-    property string focusedTitle: {
-        if (root.isSway) return swayFocusedTitle;
-        const tl = ToplevelManager.activeToplevel;
-        return (tl && tl.title && tl.title.length > 0) ? String(tl.title) : "Ready";
-    }
+    property string focusedTitle: swayFocusedTitle
     property string swayFocusedTitle: "Ready"
     property string clockText: Qt.formatDateTime(new Date(), "ddd d MMM  HH:mm")
 
@@ -48,6 +44,9 @@ ShellRoot {
     property bool notifsOpen: false
     property bool notifsActive: false
     property bool notifsEverOpened: false
+    property bool quickSettingsOpen: false
+    property bool quickSettingsActive: false
+    property bool quickSettingsEverOpened: false
     property bool drawersPrewarmed: false
     property bool backdropActive: false
     readonly property alias hub: widgetHub
@@ -73,67 +72,13 @@ ShellRoot {
         Quickshell.execDetached(cmd);
     }
 
-    function refreshAudio() {
-        if (!audioPollProc.running) {
-            audioPollProc.running = true;
-        }
-    }
-
-    function refreshSwayWorkspaces() {
-        if (root.isSway && !swayWsPoll.running) {
-            swayWsPoll.running = true;
-        }
-        if (root.isSway && !swayTreePoll.running) {
-            swayTreePoll.running = true;
-        }
-    }
-
-    function findFocusedTitle(node) {
-        if (!node) return "";
-        if (node.focused && node.name && node.type !== "workspace" && node.type !== "output" && node.type !== "root") {
-            return String(node.name);
-        }
-        const kids = (node.nodes || []).concat(node.floating_nodes || []);
-        for (let i = 0; i < kids.length; i++) {
-            const t = findFocusedTitle(kids[i]);
-            if (t.length > 0) return t;
-        }
-        return "";
-    }
-
-    function handleSwayEvent(line) {
-        try {
-            const ev = JSON.parse(line);
-            if (!ev) return;
-            if (ev.container && !ev.current) {
-                const c = ev.container;
-                if (ev.change === "focus" || (ev.change === "title" && c.focused)) {
-                    const t = (c.name && String(c.name).length > 0) ? String(c.name) : "Ready";
-                    root.swayFocusedTitle = t;
-                }
-                if (ev.change === "close") {
-                    root.refreshSwayWorkspaces();
-                } else if (ev.change === "new" || ev.change === "move" || ev.change === "urgent") {
-                    if (!swayWsPoll.running) swayWsPoll.running = true;
-                }
-            } else if (ev.current) {
-                if (ev.change === "focus") {
-                    const t = root.findFocusedTitle(ev.current);
-                    root.swayFocusedTitle = t.length > 0 ? t : "Ready";
-                }
-                if (!swayWsPoll.running) swayWsPoll.running = true;
-            }
-        } catch (e) {
-            root.refreshSwayWorkspaces();
-        }
-    }
-
     function toggleWidgets() {
         if (root.widgetsOpen) {
             closeWidgets();
         } else {
             closeSession();
             closeNotifications();
+            closeQuickSettings();
             widgetsCloseTimer.stop();
             if (widgetsLoader.status !== Loader.Ready) widgetsLoader.asynchronous = false;
             root.widgetsEverOpened = true;
@@ -156,6 +101,7 @@ ShellRoot {
         } else {
             closeSession();
             closeWidgets();
+            closeQuickSettings();
             notifsCloseTimer.stop();
             if (notifsLoader.status !== Loader.Ready) notifsLoader.asynchronous = false;
             root.notifsEverOpened = true;
@@ -178,6 +124,7 @@ ShellRoot {
         } else {
             closeWidgets();
             closeNotifications();
+            closeQuickSettings();
             sessionCloseTimer.stop();
             root.sessionActive = true;
             root.sessionOpen = true;
@@ -191,16 +138,41 @@ ShellRoot {
         sessionCloseTimer.restart();
     }
 
+    function toggleQuickSettings() {
+        if (root.quickSettingsOpen) {
+            closeQuickSettings();
+        } else {
+            closeWidgets();
+            closeNotifications();
+            closeSession();
+            quickSettingsCloseTimer.stop();
+            if (quickSettingsLoader.status !== Loader.Ready) quickSettingsLoader.asynchronous = false;
+            root.quickSettingsEverOpened = true;
+            root.quickSettingsActive = true;
+            root.quickSettingsOpen = true;
+            root.backdropActive = true;
+            hub.onQuickSettingsOpened();
+        }
+    }
+
+    function closeQuickSettings() {
+        if (!root.quickSettingsOpen && !root.quickSettingsActive) return;
+        root.quickSettingsOpen = false;
+        quickSettingsCloseTimer.restart();
+    }
+
     function closeAllMenus() {
         closeWidgets();
         closeNotifications();
         closeSession();
+        closeQuickSettings();
     }
 
     WidgetHub {
         id: widgetHub
         widgetsOpen: root.widgetsOpen
         notifsOpen: root.notifsOpen
+        quickSettingsOpen: root.quickSettingsOpen
     }
 
     Timer {
@@ -211,6 +183,7 @@ ShellRoot {
         onTriggered: {
             root.widgetsEverOpened = true;
             root.notifsEverOpened = true;
+            root.quickSettingsEverOpened = true;
             root.drawersPrewarmed = true;
         }
     }
@@ -222,7 +195,7 @@ ShellRoot {
         onTriggered: {
             if (!root.widgetsOpen) {
                 root.widgetsActive = false;
-                if (!root.sessionActive && !root.notifsActive) root.backdropActive = false;
+                if (!root.sessionActive && !root.notifsActive && !root.quickSettingsActive) root.backdropActive = false;
             }
         }
     }
@@ -234,7 +207,7 @@ ShellRoot {
         onTriggered: {
             if (!root.notifsOpen) {
                 root.notifsActive = false;
-                if (!root.sessionActive && !root.widgetsActive) root.backdropActive = false;
+                if (!root.sessionActive && !root.widgetsActive && !root.quickSettingsActive) root.backdropActive = false;
             }
         }
     }
@@ -246,72 +219,72 @@ ShellRoot {
         onTriggered: {
             if (!root.sessionOpen) {
                 root.sessionActive = false;
-                if (!root.widgetsActive && !root.notifsActive) root.backdropActive = false;
+                if (!root.widgetsActive && !root.notifsActive && !root.quickSettingsActive) root.backdropActive = false;
             }
         }
     }
 
-    // LabWC live ext_workspace_manager_v1 stream + activation
+    Timer {
+        id: quickSettingsCloseTimer
+        interval: 190
+        repeat: false
+        onTriggered: {
+            if (!root.quickSettingsOpen) {
+                root.quickSettingsActive = false;
+                if (!root.widgetsActive && !root.notifsActive && !root.sessionActive) root.backdropActive = false;
+            }
+        }
+    }
+
+    // Keyboard-driven drawer actions relayed from Sway via qs-native-go D-Bus (org.termux.QsNative.Ui)
     Process {
-        id: wlWsProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native", "wl-workspaces"]
-        running: !root.isSway
-        stdinEnabled: true
+        id: uiStreamProc
+        command: [root.qsGoBin, "ui-stream"]
+        running: true
+        onRunningChanged: {
+            if (!running) uiStreamRestartTimer.restart();
+        }
+        stdout: SplitParser {
+            onRead: line => {
+                const act = (line || "").trim();
+                if (act === "toggle-quicksettings") root.toggleQuickSettings();
+                else if (act === "toggle-widgets") root.toggleWidgets();
+                else if (act === "toggle-notifications") root.toggleNotifications();
+                else if (act === "close-all") root.closeAllMenus();
+            }
+        }
+    }
+
+    Timer {
+        id: uiStreamRestartTimer
+        interval: 1500
+        repeat: false
+        onTriggered: uiStreamProc.running = true
+    }
+
+    // Sway live workspace & window streams via qs-native-go
+    Process {
+        id: swayWsStreamProc
+        command: [root.qsGoBin, "wl-workspaces"]
+        running: true
         stdout: SplitParser {
             onRead: line => {
                 try {
-                    const list = JSON.parse(line);
-                    if (Array.isArray(list) && list.length > 0) {
-                        root.syncDesktopStates(list);
-                    }
-                } catch (e) {}
-            }
-        }
-    }
-
-    // Sway live workspace & window events
-    Process {
-        id: swaySub
-        command: ["swaymsg", "-t", "subscribe", "-m", "[\"workspace\",\"window\"]"]
-        running: root.isSway
-        stdout: SplitParser {
-            onRead: line => root.handleSwayEvent(line)
-        }
-    }
-
-    Process {
-        id: swayTreePoll
-        command: ["swaymsg", "-t", "get_tree"]
-        running: root.isSway
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const tree = JSON.parse(this.text || "{}");
-                    const t = root.findFocusedTitle(tree);
-                    root.swayFocusedTitle = t.length > 0 ? t : "Ready";
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: swayWsPoll
-        command: ["swaymsg", "-t", "get_workspaces"]
-        running: root.isSway
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const list = JSON.parse(this.text || "[]");
+                    const d = JSON.parse((line || "").trim() || "{}");
+                    const list = Array.isArray(d.workspaces) ? d.workspaces : [];
                     const byNum = {};
                     for (let i = 0; i < list.length; i++) {
-                        byNum[list[i].num] = list[i];
+                        const n = parseInt(list[i].name, 10);
+                        if (!isNaN(n)) {
+                            byNum[n] = list[i];
+                        }
                     }
                     const next = [];
                     for (let n = 1; n <= 6; n++) {
                         const ws = byNum[n];
                         next.push({
                             num: n,
-                            focused: ws ? Boolean(ws.focused) : false,
+                            focused: ws ? Boolean(ws.active) : false,
                             occupied: Boolean(ws),
                             urgent: ws ? Boolean(ws.urgent) : false
                         });
@@ -323,26 +296,47 @@ ShellRoot {
     }
 
     Process {
-        id: audioPollProc
-        command: ["sh", "-c", "pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null; echo ---; pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null"]
+        id: swayWinStreamProc
+        command: [root.qsGoBin, "wl-windows"]
         running: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const sections = this.text.split("---");
-                if (sections.length >= 1) {
-                    const m = sections[0].match(/([0-9]+)%/);
-                    if (m) root.volumePct = parseInt(m[1], 10);
-                }
-                if (sections.length >= 2) {
-                    root.muted = (sections[1].indexOf("yes") >= 0);
-                }
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const d = JSON.parse((line || "").trim() || "{}");
+                    const wins = Array.isArray(d.windows) ? d.windows : [];
+                    let focusedWin = null;
+                    for (let i = 0; i < wins.length; i++) {
+                        if (wins[i].focused || (d.focused_id && wins[i].id === d.focused_id)) {
+                            focusedWin = wins[i];
+                            break;
+                        }
+                    }
+                    root.swayFocusedTitle = (focusedWin && focusedWin.title && String(focusedWin.title).length > 0)
+                        ? String(focusedWin.title)
+                        : "Ready";
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: audioStreamProc
+        command: [root.qsGoBin, "audio-stream"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const d = JSON.parse((line || "").trim() || "{}");
+                    if (d.volume_pct !== undefined) root.volumePct = Number(d.volume_pct) || 0;
+                    if (d.muted !== undefined) root.muted = Boolean(d.muted);
+                } catch (e) {}
             }
         }
     }
 
     Process {
         id: sysDiagProc
-        command: [Quickshell.env("HOME") + "/.local/bin/qs-native", "sys-diag"]
+        command: [root.qsGoBin, "sys-diag"]
         running: true
         stdout: SplitParser {
             onRead: line => {
@@ -371,36 +365,6 @@ ShellRoot {
         onTriggered: {
             root.clockText = Qt.formatDateTime(new Date(), "ddd d MMM  HH:mm");
         }
-    }
-
-    Process {
-        id: pactlSubProc
-        command: ["pactl", "subscribe"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.indexOf("on sink") >= 0) {
-                    root.refreshAudio();
-                }
-            }
-        }
-    }
-
-    Timer {
-        interval: 10000
-        running: !pactlSubProc.running
-        repeat: true
-        onTriggered: {
-            pactlSubProc.running = true;
-            root.refreshAudio();
-        }
-    }
-
-    Timer {
-        id: audioSyncDelay
-        interval: 150
-        repeat: false
-        onTriggered: root.refreshAudio()
     }
 
     // Top Status Bar (Wayland layer-shell replacement for Polybar)
@@ -453,7 +417,7 @@ ShellRoot {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.desktopWm === "swayfx" ? "SWAYFX" : (root.isSway ? "SWAY" : "LABWC")
+                            text: root.desktopWm === "swayfx" ? "SWAYFX" : "SWAY"
                             color: Theme.colText
                             font.family: Theme.uiFont
                             font.pixelSize: 15
@@ -709,7 +673,7 @@ ShellRoot {
             MouseArea {
                 anchors.fill: parent
                 z: 10
-                enabled: root.widgetsOpen || root.notifsOpen || root.sessionOpen
+                enabled: root.widgetsOpen || root.notifsOpen || root.sessionOpen || root.quickSettingsOpen
                 onClicked: root.closeAllMenus()
             }
         }
@@ -846,19 +810,12 @@ ShellRoot {
                                 anchors.rightMargin: -12
                                 anchors.topMargin: -4
                                 anchors.bottomMargin: -4
-                                onClicked: {
-                                    if (root.isSway) {
-                                        root.runCmd(["swaymsg", "workspace", "number", String(num)]);
-                                    } else {
-                                        wlWsProc.write(String(num) + "\n");
-                                    }
-                                }
+                                onClicked: root.runCmd(["swaymsg", "workspace", "number", String(num)])
                             }
                         }
                     }
 
                     DockButton {
-                        visible: root.isSway
                         buttonHeight: dockWindow.compactDock ? 42 : 56
                         iconText: "󰕳"
                         subText: dockWindow.compactDock ? "" : "LAY"
@@ -966,39 +923,21 @@ ShellRoot {
                         iconText: ""
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            if (root.isSway) {
-                                root.runCmd(["swaymsg", "floating", "toggle"]);
-                            } else if (ToplevelManager.activeToplevel) {
-                                ToplevelManager.activeToplevel.maximized = !ToplevelManager.activeToplevel.maximized;
-                            }
-                        }
+                        onClicked: root.runCmd(["swaymsg", "floating", "toggle"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 36 : 56
                         iconText: ""
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            if (root.isSway) {
-                                root.runCmd(["swaymsg", "fullscreen", "toggle"]);
-                            } else if (ToplevelManager.activeToplevel) {
-                                ToplevelManager.activeToplevel.fullscreen = !ToplevelManager.activeToplevel.fullscreen;
-                            }
-                        }
+                        onClicked: root.runCmd(["swaymsg", "fullscreen", "toggle"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 36 : 56
                         iconText: ""
                         iconColor: Theme.colRed
                         iconSize: dockWindow.compactDock ? 22 : 28
-                        onClicked: {
-                            if (root.isSway) {
-                                root.runCmd(["swaymsg", "kill"]);
-                            } else if (ToplevelManager.activeToplevel) {
-                                ToplevelManager.activeToplevel.close();
-                            }
-                        }
+                        onClicked: root.runCmd(["swaymsg", "kill"])
                     }
 
                     Rectangle {
@@ -1014,10 +953,7 @@ ShellRoot {
                         iconText: "󰐕"
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "adjust", "5"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 46 : 66
@@ -1025,20 +961,14 @@ ShellRoot {
                         subText: root.muted ? "MUTE" : (root.volumePct + "%")
                         iconColor: root.muted ? Theme.colRed : Theme.colGreen
                         iconSize: dockWindow.compactDock ? 20 : 24
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "mute"])
                     }
                     DockButton {
                         buttonHeight: dockWindow.compactDock ? 34 : 50
                         iconText: "󰍴"
                         iconColor: Theme.colText
                         iconSize: dockWindow.compactDock ? 20 : 26
-                        onClicked: {
-                            root.runCmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"]);
-                            audioSyncDelay.restart();
-                        }
+                        onClicked: root.runCmd([root.qsGoBin, "audio", "adjust", "-5"])
                     }
 
                     DockButton {
@@ -1072,13 +1002,13 @@ ShellRoot {
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen || root.quickSettingsOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: root.backdropActive ? backdropHit : backdropEmpty }
 
         Item { id: backdropEmpty; width: 0; height: 0 }
         Item {
             id: backdropHit
-            x: (root.widgetsActive || root.notifsActive) ? 844 : 0
+            x: (root.widgetsActive || root.notifsActive || root.quickSettingsActive) ? 844 : 0
             y: 0
             width: Math.max(0, dismissBackdrop.width - x)
             height: dismissBackdrop.height
@@ -1169,6 +1099,56 @@ ShellRoot {
         }
     }
 
+    // Quick Settings Drawer (keyboard-toggled, Samsung One UI–inspired, same size as other drawers)
+    PanelWindow {
+        id: quickSettingsPopup
+        anchors {
+            left: true
+            top: true
+            bottom: true
+        }
+        margins {
+            left: 140
+            top: 76
+            bottom: 12
+        }
+        implicitWidth: 844
+        visible: (root.drawersPrewarmed && quickSettingsLoader.status === Loader.Ready) || root.quickSettingsActive
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        mask: Region { item: root.quickSettingsActive ? quickSettingsHit : quickSettingsEmpty }
+
+        Item { id: quickSettingsEmpty; width: 0; height: 0 }
+        Item { id: quickSettingsHit; anchors.fill: parent }
+
+        Loader {
+            id: quickSettingsLoader
+            anchors.fill: parent
+            active: root.quickSettingsEverOpened
+            asynchronous: true
+            sourceComponent: Component {
+                QuickSettingsDrawerContent {
+                    hub: root.hub
+                    open: root.quickSettingsOpen
+                    volumePct: root.volumePct
+                    muted: root.muted
+                    batPct: root.batPct
+                    batStatus: root.batStatus
+                    tempC: root.tempC
+                    batWatts: root.batWatts
+                    clockText: root.clockText
+                    onCloseRequested: root.closeQuickSettings()
+                    onOpenWidgetsRequested: root.toggleWidgets()
+                    onOpenNotifsRequested: root.toggleNotifications()
+                    onSetVolumeRequested: pct => root.runCmd([root.qsGoBin, "audio", "set", String(pct)])
+                    onToggleMuteRequested: root.runCmd([root.qsGoBin, "audio", "mute"])
+                    onActionRequested: cmd => root.runCmd(cmd)
+                }
+            }
+        }
+    }
+
     // Raised Session Menu (Bottom-left overlay)
     PanelWindow {
         id: sessionPopup
@@ -1191,8 +1171,8 @@ ShellRoot {
             open: root.sessionOpen
             items: [
                 { label: "Reload Shell", icon: "", color: Theme.colBlue, cmd: ["sh", "-c", "$HOME/.config/quickshell/launch-wayland.sh &"] },
-                { label: "Reload WM", icon: "", color: Theme.colTeal, cmd: root.isSway ? ["swaymsg", "reload"] : ["labwc", "--reconfigure"] },
-                { label: "Exit Wayland", icon: "", color: Theme.colRed, cmd: root.isSway ? ["swaymsg", "exit"] : ["labwc", "--exit"] }
+                { label: "Reload WM", icon: "", color: Theme.colTeal, cmd: ["swaymsg", "reload"] },
+                { label: "Quit Wayland", icon: "", color: Theme.colRed, cmd: ["sh", "-c", "nohup \"$HOME/.config/quickshell/quit-wayland.sh\" >/dev/null 2>&1 &"] }
             ]
             onCloseRequested: root.closeSession()
             onActionTriggered: cmd => {

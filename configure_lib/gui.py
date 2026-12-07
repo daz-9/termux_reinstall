@@ -2,11 +2,13 @@
 
 import glob
 import os
+import shutil
 import subprocess
 import tempfile
 
 from configure_lib.common import (
     _append_rc_block,
+    _asset_path,
     _build_c_artifact,
     _install_asset,
     _install_dir_assets,
@@ -121,8 +123,72 @@ def configure_swayfx() -> int:
     return 0 if ok else 1
 
 
+def _build_go_artifact(src_dir_parts: tuple[str, ...], pkg_target: str, dest_raw: str, mode: int = 0o755) -> bool:
+    """Build a Go binary in REPO_ROOT/src_dir_parts and atomically install it to dest_raw."""
+    go_bin = shutil.which("go")
+    if not go_bin:
+        print(f"[-] building {pkg_target} failed: 'go' not found in PATH")
+        failures.append(f"building {pkg_target}")
+        return False
+
+    src_dir = _asset_path(*src_dir_parts)
+    dest = os.path.expanduser(dest_raw)
+    tmp_dest = f"{dest}.tmp"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    try:
+        subprocess.run([go_bin, "build", "-o", tmp_dest, pkg_target], cwd=src_dir, check=True)
+        os.chmod(tmp_dest, mode)
+        os.replace(tmp_dest, dest)
+        print(f"[+] built {dest_raw}")
+        return True
+    except (subprocess.CalledProcessError, OSError) as e:
+        if os.path.exists(tmp_dest):
+            try:
+                os.unlink(tmp_dest)
+            except OSError:
+                pass
+        print(f"[-] building {pkg_target} failed: {e}")
+        failures.append(f"building {pkg_target}")
+        return False
+
+
+def _build_dex_artifact(src_parts: tuple[str, ...], dest_raw: str, mode: int = 0o400) -> bool:
+    """Compile a Java source file to an Android DEX via ecj + dx and atomically install it."""
+    ecj_bin = shutil.which("ecj")
+    dx_bin = shutil.which("dx")
+    if not ecj_bin or not dx_bin:
+        print(f"[!] skipping {dest_raw}: ecj/dx not installed (run setup.py)")
+        return False
+
+    src_path = _asset_path(*src_parts)
+    dest = os.path.expanduser(dest_raw)
+    tmp_dest = f"{dest}.tmp"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            classes_dir = os.path.join(tmp, "classes")
+            dex_tmp = os.path.join(tmp, "out.dex")
+            os.makedirs(classes_dir, exist_ok=True)
+            subprocess.run([ecj_bin, "-d", classes_dir, src_path], check=True)
+            subprocess.run([dx_bin, "--dex", f"--output={dex_tmp}", classes_dir], check=True)
+            shutil.copyfile(dex_tmp, tmp_dest)
+        os.chmod(tmp_dest, mode)
+        os.replace(tmp_dest, dest)
+        print(f"[+] built {dest_raw}")
+        return True
+    except (subprocess.CalledProcessError, OSError) as e:
+        if os.path.exists(tmp_dest):
+            try:
+                os.unlink(tmp_dest)
+            except OSError:
+                pass
+        print(f"[-] building {dest_raw} failed: {e}")
+        failures.append(f"building {dest_raw}")
+        return False
+
+
 def _configure_gui_common() -> None:
-    """Install shared GUI assets: wallpaper, Nerd Fonts, cursor theme, qs-native, Quickshell components/scripts, rofi, and browser wrappers."""
+    """Install shared GUI assets: wallpaper, Nerd Fonts, cursor theme, qs-native, qs-native-go, Quickshell components/scripts, rofi, and browser wrappers."""
     wall_dir = os.path.expanduser("~/.local/share/wallpapers")
     wall_path = os.path.join(wall_dir, "wallpaper.jpg")
     if not os.path.exists(wall_path):
@@ -135,6 +201,8 @@ def _configure_gui_common() -> None:
     _install_nerd_font_gui()
     _install_touch_cursor_theme()
     _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
+    _build_go_artifact(("daemons", "qs-native-go"), "./cmd/qs-native", "~/.local/bin/qs-native-go", 0o755)
+    _build_dex_artifact(("daemons", "native", "MediaArtHelper.java"), "~/.local/share/qs-media-art.dex", 0o400)
     _install_quickshell_helper_wrapper("~/.local/bin/qs-native-rs")
     configure_rish()
 
@@ -188,7 +256,7 @@ def configure_x11() -> int:
 
 
 def configure_wayland() -> int:
-    """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, labwc, foot, Wayland-only Quickshell) configs."""
+    """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, foot, Wayland-only Quickshell) configs."""
     _configure_gui_common()
     _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
     _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "tgui_evdev_kbd.c", "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
@@ -209,11 +277,9 @@ def configure_wayland() -> int:
     wayland_assets = [
         (("dotfiles", "quickshell", "wayland.qml"), "~/.config/quickshell/wayland.qml", 0o644),
         (("dotfiles", "quickshell", "launch-wayland.sh"), "~/.config/quickshell/launch-wayland.sh", 0o755),
+        (("dotfiles", "wayland", "quit-wayland.sh"), "~/.config/quickshell/quit-wayland.sh", 0o755),
         (("dotfiles", "wayland", "sway", "config"), "~/.config/sway/config", 0o644),
         (("dotfiles", "wayland", "swayfx", "config"), "~/.config/swayfx/config", 0o644),
-        (("dotfiles", "wayland", "labwc", "rc.xml"), "~/.config/labwc/rc.xml", 0o644),
-        (("dotfiles", "wayland", "labwc", "themerc"), "~/.config/labwc/themerc", 0o644),
-        (("dotfiles", "wayland", "labwc", "autostart"), "~/.config/labwc/autostart", 0o755),
         (("dotfiles", "wayland", "foot", "foot.ini"), "~/.config/foot/foot.ini", 0o644),
         (("dotfiles", "wayland", "start-wayland.sh"), "~/start-wayland.sh", 0o755),
         (("dotfiles", "wayland", "start-wayland.sh"), os.path.join(prefix_bin, "desktop-wayland"), 0o755),

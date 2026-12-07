@@ -26,7 +26,15 @@ const (
 	IfaceWayland       = "org.termux.QsNative.Wayland"
 	IfaceX11           = "org.termux.QsNative.X11"
 	IfaceAudio         = "org.termux.QsNative.Audio"
+	IfaceBrightness    = "org.termux.QsNative.Brightness"
+	IfaceBluetooth     = "org.termux.QsNative.Bluetooth"
+	IfaceClipboard     = "org.termux.QsNative.Clipboard"
+	IfacePower         = "org.termux.QsNative.Power"
+	IfaceUi            = "org.termux.QsNative.Ui"
 )
+
+// EmitFunc broadcasts a D-Bus signal from ObjectPath on a service's interface.
+type EmitFunc func(signal string, values ...any) error
 
 // ErrNotImplemented is returned by scaffolded D-Bus methods until you implement them.
 var ErrNotImplemented = dbus.NewError("org.freedesktop.DBus.Error.NotSupported", []any{"not implemented yet"})
