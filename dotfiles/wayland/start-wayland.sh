@@ -14,23 +14,84 @@ export XCURSOR_THEME="TouchDot-Mocha"
 export XCURSOR_SIZE="32"
 export WLR_NO_HARDWARE_CURSORS="1"
 
-BACKEND="x11"
+BACKEND="tgui"
 WM="swayfx"
 USER_RENDERER="${WLR_RENDERER:-}"
-NATIVE_EGL="${SWAYFX_NATIVE_EGL:-0}"
+NATIVE_EGL="${SWAYFX_NATIVE_EGL:-}"
+TOUCH_MODE="${SWAYFX_TGUI_TOUCH_MODE:-}"
 for arg in "$@"; do
   case "$arg" in
-    --tgui)       BACKEND="tgui" ;;
+    --tgui)       BACKEND="tgui"; NATIVE_EGL="0" ;;
     --native-egl|--tgui-egl) BACKEND="tgui"; NATIVE_EGL="1" ;;
     --x11)        BACKEND="x11"; NATIVE_EGL="0" ;;
+    --touch)      TOUCH_MODE="touch" ;;
+    --mouse)      TOUCH_MODE="mouse" ;;
+    --touch-mode=*) TOUCH_MODE="${arg#--touch-mode=}" ;;
     --renderer=*) USER_RENDERER="${arg#--renderer=}" ;;
     swayfx|sway|labwc) WM="$arg" ;;
     -h|--help)
-      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--x11|--tgui|--native-egl] [--renderer=pixman|gles2|vulkan]"
+      echo "Usage: $(basename "$0") [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--renderer=pixman|gles2|vulkan]"
       exit 0
       ;;
   esac
 done
+
+if [ -z "$NATIVE_EGL" ]; then
+  if [ "$BACKEND" = "tgui" ] && [ "$WM" = "swayfx" ] && [ "$USER_RENDERER" != "pixman" ]; then
+    NATIVE_EGL="1"
+  else
+    NATIVE_EGL="0"
+  fi
+fi
+
+choose_touch_mode() {
+  local -a labels=("Direct Touchscreen (default)" "Mouse / Touchpad")
+  local -a values=("touch" "mouse")
+  local idx=0 key="" seq="" i=0
+
+  tput civis 2>/dev/null || true
+  trap 'tput cnorm 2>/dev/null || true' RETURN
+
+  while true; do
+    printf '\r\033[JTermux:GUI input mode (↑/↓ or j/k, Enter to confirm):\n' >&2
+    for i in "${!labels[@]}"; do
+      if [ "$i" -eq "$idx" ]; then
+        printf '  \033[1;34m> %s\033[0m\n' "${labels[$i]}" >&2
+      else
+        printf '    %s\n' "${labels[$i]}" >&2
+      fi
+    done
+
+    IFS= read -rsn1 key || { printf '%s\n' "${values[0]}"; return 0; }
+    if [ "$key" = $'\x1b' ]; then
+      IFS= read -rsn2 -t 0.05 seq || seq=""
+      case "$seq" in
+        "[A") idx=$(( (idx - 1 + ${#labels[@]}) % ${#labels[@]} )) ;;
+        "[B") idx=$(( (idx + 1) % ${#labels[@]} )) ;;
+      esac
+    elif [ "$key" = "k" ] || [ "$key" = "K" ]; then
+      idx=$(( (idx - 1 + ${#labels[@]}) % ${#labels[@]} ))
+    elif [ "$key" = "j" ] || [ "$key" = "J" ]; then
+      idx=$(( (idx + 1) % ${#labels[@]} ))
+    elif [ -z "$key" ]; then
+      printf '\r\033[J' >&2
+      printf '%s\n' "${values[$idx]}"
+      return 0
+    fi
+    printf '\033[%dA' $(( ${#labels[@]} + 1 )) >&2
+  done
+}
+
+if [ "$BACKEND" = "tgui" ]; then
+  if [ -z "$TOUCH_MODE" ]; then
+    if [ -t 0 ] && [ -t 2 ]; then
+      TOUCH_MODE="$(choose_touch_mode)"
+    else
+      TOUCH_MODE="touch"
+    fi
+  fi
+  export SWAYFX_TGUI_TOUCH_MODE="$TOUCH_MODE"
+fi
 
 export WLR_BACKENDS="$BACKEND"
 
@@ -126,7 +187,13 @@ if [ "$NATIVE_EGL" = "1" ]; then
   export SWAYFX_NATIVE_EGL="1"
   export WLR_RENDERER="gles2"
   unset GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES MESA_LOADER_DRIVER_OVERRIDE
-  export WLR_GLES2_NO_DMABUF="0"
+  export WLR_GLES2_NO_DMABUF="1"
+  ANDROID_EGL_DIR="$HOME/.local/lib/android-egl"
+  if [ ! -e "$ANDROID_EGL_DIR/libEGL.so.1" ] || [ ! -e "$ANDROID_EGL_DIR/libGLESv2.so.2" ]; then
+    mkdir -p "$ANDROID_EGL_DIR"
+    ln -sf /system/lib64/libEGL.so "$ANDROID_EGL_DIR/libEGL.so.1"
+    ln -sf /system/lib64/libGLESv2.so "$ANDROID_EGL_DIR/libGLESv2.so.2"
+  fi
 elif [ "$WM" = "swayfx" ] || [ "$WLR_RENDERER" = "gles2" ]; then
   export GALLIUM_DRIVER="zink"
   export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$PREFIX/share/vulkan/icd.d/panfrost_icd.aarch64.json}"
@@ -155,14 +222,30 @@ fi
 
 if [ "$BACKEND" = "tgui" ]; then
   TGUI_SHIM="$HOME/.local/lib/libtgui_fix.so"
-  am start --user 0 -n com.termux.gui/.GUIActivity >/dev/null 2>&1 || true
+  EVDEV_SOCK="${SWAYFX_TGUI_EVDEV_SOCK:-$XDG_RUNTIME_DIR/swayfx-evdev-kbd.sock}"
+  TGUI_ENV_ARGS=(
+    "SWAYFX_TGUI_TOUCH_MODE=${TOUCH_MODE:-touch}"
+    "SWAYFX_TGUI_EVDEV_SOCK=$EVDEV_SOCK"
+  )
   if [ -f "$TGUI_SHIM" ]; then
+    TGUI_ENV_ARGS+=("LD_PRELOAD=$TGUI_SHIM")
+  fi
+  if [ "$NATIVE_EGL" = "1" ]; then
+    ANDROID_EGL_DIR="$HOME/.local/lib/android-egl"
+    TGUI_ENV_ARGS+=("SWAYFX_ORIG_LD_LIBRARY_PATH=${LD_LIBRARY_PATH-__UNSET__}")
+    TGUI_ENV_ARGS+=("LD_LIBRARY_PATH=$ANDROID_EGL_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+  fi
+  if [ "${SWAYFX_TGUI_EVDEV_KBD:-1}" = "1" ] && [ -x "$HOME/.local/bin/tgui-evdev-kbd" ] && command -v su >/dev/null 2>&1; then
+    su -c "'$HOME/.local/bin/tgui-evdev-kbd' '$EVDEV_SOCK' $$" >/dev/null 2>&1 &
+  fi
+  am start --user 0 -n com.termux.gui/.GUIActivity >/dev/null 2>&1 || true
+  if [ "${#TGUI_ENV_ARGS[@]}" -gt 0 ]; then
     if command -v dbus-launch >/dev/null 2>&1; then
       # shellcheck disable=SC2086
-      exec dbus-launch --exit-with-session env LD_PRELOAD="$TGUI_SHIM" $WM_CMD
+      exec dbus-launch --exit-with-session env "${TGUI_ENV_ARGS[@]}" $WM_CMD
     else
       # shellcheck disable=SC2086
-      exec env LD_PRELOAD="$TGUI_SHIM" $WM_CMD
+      exec env "${TGUI_ENV_ARGS[@]}" $WM_CMD
     fi
   else
     if command -v dbus-launch >/dev/null 2>&1; then

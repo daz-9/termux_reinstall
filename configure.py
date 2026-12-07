@@ -84,28 +84,10 @@ def _build_c_artifact(src_rel: tuple[str, ...], lib_copy_name: str, out_raw: str
         failures.append(f"building {out_raw}")
 
 
-def _build_rust_helpers(out_raw: str = "~/.local/bin/qs-native-rs") -> None:
-    """Build daemons/qs-native-rs with cargo, or install a Python fallback wrapper when cargo is absent."""
+def _install_quickshell_helper_wrapper(out_raw: str = "~/.local/bin/qs-native-rs") -> None:
+    """Install the Python helper wrapper for Quickshell until daemons/qs-native-go replaces it."""
     out_path = os.path.expanduser(out_raw)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    crate_dir = _asset_path("daemons", "qs-native-rs")
-    manifest = os.path.join(crate_dir, "Cargo.toml")
-    built_bin = os.path.join(crate_dir, "target", "release", "qs-native")
-
-    if shutil.which("cargo") and os.path.isfile(manifest):
-        try:
-            subprocess.run(
-                ["cargo", "build", "--release", "--manifest-path", manifest],
-                check=True,
-            )
-            if os.path.islink(out_path):
-                os.unlink(out_path)
-            shutil.copyfile(built_bin, out_path)
-            os.chmod(out_path, 0o755)
-            print(f"[+] built {out_raw} (Rust)")
-            return
-        except (OSError, subprocess.CalledProcessError) as e:
-            print(f"[!] cargo build for {out_raw} failed ({e}); installing Python fallback wrapper")
 
     wrapper = """#!/bin/sh
 cmd="$1"; shift
@@ -115,7 +97,7 @@ case "$cmd" in
   wifi)           exec python3 "$scripts/wifi.py" "$@" ;;
   notifications)  exec python3 "$scripts/notifications.py" "$@" ;;
   weather)        exec python3 "$scripts/weather.py" "$@" ;;
-  *) echo "qs-native-rs wrapper: unknown subcommand '$cmd'" >&2; exit 2 ;;
+  *) echo "qs-native helper wrapper: unknown subcommand '$cmd'" >&2; exit 2 ;;
 esac
 """
     try:
@@ -856,7 +838,7 @@ def _configure_gui_common() -> None:
     _install_nerd_font_gui()
     _install_touch_cursor_theme()
     _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
-    _build_rust_helpers("~/.local/bin/qs-native-rs")
+    _install_quickshell_helper_wrapper("~/.local/bin/qs-native-rs")
     configure_rish()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
@@ -912,6 +894,18 @@ def configure_wayland() -> int:
     """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, labwc, foot, Wayland-only Quickshell) configs."""
     _configure_gui_common()
     _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
+    _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "tgui_evdev_kbd.c", "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
+    if os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK):
+        android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
+        os.makedirs(android_egl_dir, exist_ok=True)
+        for soname, target in (
+            ("libEGL.so.1", "/system/lib64/libEGL.so"),
+            ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
+        ):
+            link_path = os.path.join(android_egl_dir, soname)
+            if os.path.lexists(link_path):
+                os.unlink(link_path)
+            os.symlink(target, link_path)
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     prefix_bin = os.path.join(prefix, "bin")

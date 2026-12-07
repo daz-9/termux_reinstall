@@ -1,6 +1,8 @@
 # Desktop Performance Benchmarks
 
-Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayland (`sway`, `labwc`, `swayfx`) desktop stacks across CPU (`software` / `pixman`) and GPU (`VirGL ANGLE` / `PanVK + Zink`) configurations.
+> Recorded device measurements (Android 16, ARM Mali-G68 MC5) are saved in [`RESULTS.md`](RESULTS.md).
+
+Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayland (`sway`, `labwc`, `swayfx`) desktop stacks across CPU (`software` / `pixman`) and GPU (`VirGL ANGLE` / `PanVK + Zink` / Android native EGL) configurations.
 
 > **Note:** Run these from a Termux shell when no desktop session is active — each script launches an isolated `termux-x11 :9` instance and cleans up desktop processes between runs.
 
@@ -22,6 +24,11 @@ Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayla
    - Side-by-side realistic desktop workload comparing **Old Sway (all software)** vs **Current SwayFX (Zink/PanVK damage-clipped)** with `foot + nvim` (1,653-line C file) and **Firefox** tiled side-by-side at `2560×1600`, measuring loaded steady-state CPU/RSS, 30 Hz `nvim` scrolling, and Quickshell `WidgetHub` panel animation FPS with all apps open.
    - Output JSON: `$TMPDIR/realistic_profile_results.json`
 
+5. **`profile_native_egl.py`**
+   - Path 2A (`--native-egl`) verification & side-by-side benchmark comparing `swayfx --x11` (Zink + PanVK on `:9`) vs `swayfx --native-egl` (Android native Mali-G68 EGL, headless by default or live zero-copy Termux:GUI `AHardwareBuffer` with `--tgui`).
+   - Runs capability/symbol sanity checks (`android-egl` symlinks, `libwlroots`/`libscenefx` AHB symbols, `android_egl_probe.c`, `swayfx -d` native EGL boot), startup latency, `foot` 2D scroll, `es2gears_wayland`, and Quickshell `WidgetHub` panel animation FPS.
+   - Output JSON: `$TMPDIR/native_egl_bench_results.json`
+
 ## Usage
 
 ```bash
@@ -29,4 +36,6 @@ python3 ~/termux_reinstall/benchmarks/profile_desktops.py
 python3 ~/termux_reinstall/benchmarks/profile_fps_2d.py
 python3 ~/termux_reinstall/benchmarks/profile_quickshell_panel.py
 python3 ~/termux_reinstall/benchmarks/profile_realistic.py
+python3 ~/termux_reinstall/benchmarks/profile_native_egl.py          # headless comparison
+python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui   # live zero-copy Termux:GUI
 ```

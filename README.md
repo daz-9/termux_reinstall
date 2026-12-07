@@ -14,10 +14,11 @@ termux_reinstall/
 ├── main.py            # Interactive Setup/Configure menu & CLI dispatcher
 ├── setup.py           # Core & X11/Wayland pkg / toolchain installer
 ├── configure.py       # Builds native binaries/cursors, installs PanVK/SwayFX releases, & deploys assets below
-├── daemons/           # Native C daemons (qs_native.c, tgui_fix.c), Rust scaffold (qs-native-rs), wrappers & scripts
+├── daemons/           # Native C helpers (qs_native.c, tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), Go daemon (qs-native-go), wrappers & scripts
 ├── dotfiles/          # Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway/LabWC), & Quickshell configs
-├── benchmarks/        # Headless FPS, startup, and Quickshell panel profiling scripts
-└── .github/workflows/ # CI validation & aarch64-linux-android Rust cross-compilation
+├── docs/              # Stack architecture notes (ARCHITECTURE.md)
+├── benchmarks/        # Profiling scripts & recorded results (RESULTS.md)
+└── .github/workflows/ # CI validation & aarch64-linux-android Go cross-compilation
 ```
 
 ---
@@ -68,7 +69,7 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 | **Tmux** | Writes `~/.tmux.conf` (Catppuccin Mocha bar, mouse support, `Ctrl-a`/`Ctrl-b` prefix, `\|`/`-` splits, `Alt+Arrow` pane switching, `vi` copy mode with Android clipboard via `termux-clipboard-set`) |
 | **Git** | Configures `git-delta` side-by-side diffs with line numbers, `zdiff3` merge conflicts, and `diff.colorMoved` in `~/.gitconfig`, plus `delta` + Nerd Font icons in `~/.config/lazygit/config.yml` |
 | **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, X11 `quickshell` (`shell.qml` + `launch.sh` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal` (+ GTK3 scrollbar CSS), builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native`, installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
-| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `labwc`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`) |
+| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `labwc`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
 | **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` & `~/.local/bin/virgl-angle` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
 | **SwayFX** (`--swayfx`) | *(ARM Mali + PanVK)* Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
 
@@ -106,7 +107,7 @@ python main.py --setup --configure
 python setup.py --core --wayland                               # or --x11 (or both)
 python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --panvk, --swayfx
 desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
-desktop-wayland [swayfx|sway|labwc] [--x11|--tgui] [--renderer=pixman|gles2|vulkan]
+desktop-wayland [swayfx|sway|labwc] [--native-egl|--tgui|--x11] [--touch|--mouse] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL
 ```
 
@@ -118,6 +119,10 @@ The **`--panvk`** and **`--swayfx`** configure options are tailored for **ARM Ma
 
 * **Vulkan + OpenGL (`--panvk`):** Installs `panfrost_icd.aarch64.json` + `$PREFIX/lib/panvk-wsi/` symlinks so Vulkan apps use PanVK directly and OpenGL/GLES apps run through Mesa **Zink** (`GALLIUM_DRIVER=zink`).
 * **SwayFX over Zink/PanVK (`--swayfx`):** Uses patched `wlroots 0.20.2` + `scenefx 0.5.0` with `WLR_GLES2_NO_DMABUF=1` (damage-clipped `glReadPixels` readback) to avoid PanVK's AHB DMA-BUF `SYNC_FD` crash while enabling `corner_radius 24` rounded corners (blur and shadows disabled for performance).
+* **SwayFX Native EGL on Termux:GUI (default for `desktop-wayland` / `--native-egl`):** Uses isolated Android Mali native EGL + zero-copy `AHardwareBuffer` (`EGLImageKHR` + `EGL_ANDROID_native_fence_sync`) on the `Termux:GUI` backend. Pass `--x11` for legacy Termux:X11 (Zink/PanVK) or `--tgui` for standard Termux:GUI without native EGL.
+  * **Input modes:** Prompts interactively (`↑`/`↓` or `j`/`k`) for **Direct Touchscreen** (`--touch`, default `wlr_touch`) vs **Mouse / Touchpad** (`--mouse`), or set `SWAYFX_TGUI_TOUCH_MODE=touch|mouse`.
+  * **Hardware keyboard (root):** Because the released `Termux:GUI 0.1.6` APK drops `SurfaceView` physical key events, `configure.py --wayland` builds `~/.local/bin/tgui-evdev-kbd` (from [`daemons/native/tgui_evdev_kbd.c`](daemons/native/tgui_evdev_kbd.c)) and `start-wayland.sh` auto-launches it via `su`, forwarding Linux `evdev` keystrokes over a local Unix socket directly into `wlroots` while Termux:GUI is focused (disable with `SWAYFX_TGUI_EVDEV_KBD=0`).
+  * **Details:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 * **Helper commands:**
   * `gpu --check` — verify PanVK Vulkan device and Zink OpenGL/EGL status
   * `gpu <command>` — launch an app with PanVK + Zink
