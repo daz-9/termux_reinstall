@@ -38,9 +38,40 @@ Instead of 14 separate CLI invocations / separate long-running helper processes:
 | `org.termux.QsNative.X11` | `StartHideCursor()`, `StopHideCursor()`, `StartSubmenuWatch(as)`, `StopSubmenuWatch()` | `SubmenuClose()` | `qs_native.c`, `x11.rs` |
 | `org.termux.QsNative.Audio` | `Status() -> s`, `SetVolume(i)`, `AdjustVolume(i)`, `ToggleMute()` | `AudioUpdated(s)` | `docs/internal/AGENT_PERF_BACKLOG.md` B2 |
 | `org.termux.QsNative.Brightness` | `Status() -> s`, `Set(i)`, `Adjust(i)`, `SetAuto(b)` | `BrightnessUpdated(s)` | `m3e-gtk3-shell` Quick Settings / OSD |
-| `org.termux.QsNative.Bluetooth` | `Status() -> s`, `Toggle(s)`, `OpenSettings()` | `BluetoothUpdated(s)` | `m3e-gtk3-shell` Quick Settings / Status |
+| `org.termux.QsNative.Bluetooth` | `Status() -> s`, `ConnectedDevices() -> s`, `Toggle(s)`, `OpenSettings()` | `BluetoothUpdated(s)` | `QuickSettingsDrawerContent.qml` / Status |
 | `org.termux.QsNative.Clipboard` | `List(i) -> s`, `Select(s)`, `Delete(s)`, `Clear()` | `ClipboardUpdated(s)` | `m3e-gtk3-shell` Clipboard panel |
-| `org.termux.QsNative.Power` | `Capabilities() -> s`, `Logout()`, `Reboot()`, `Shutdown()`, `Sleep()` | — | `m3e-gtk3-shell` Power dialog |
+| `org.termux.QsNative.Power` | `Capabilities() -> s`, `Logout()`, `Reboot()`, `Shutdown()`, `Sleep()` | — | `QuickSettingsDrawerContent.qml` / Power |
+| `org.termux.QsNative.Ui` | `Trigger(s)` | `UiAction(s)` | Sway/SwayFX keyboard drawer toggles |
+
+### Bluetooth JSON Contract (`org.termux.QsNative.Bluetooth`)
+
+Both `Status()`, `ConnectedDevices()` (filtered to `connected == true`), and `BluetoothUpdated(s)` emit `BluetoothStatusPayload`:
+
+```json
+{
+  "ok": true,
+  "enabled": true,
+  "connected": true,
+  "connected_count": 2,
+  "active_device": "Arctis Nova 7X",
+  "devices": [
+    {
+      "address": "XX:XX:XX:XX:8E:58",
+      "name": "Arctis Nova 7X",
+      "connected": true,
+      "active": true,
+      "battery_pct": 80,
+      "kind": "audio",
+      "transport": "DUAL",
+      "profiles": ["A2DP", "HFP"]
+    }
+  ]
+}
+```
+
+- `devices` is always a JSON array (never `null`), sorted with active connected devices first, then other connected devices, then remaining bonded devices.
+- `battery_pct` is omitted when unknown (distinguishing unknown from `0`).
+- `kind` is one of `"audio"`, `"keyboard"`, `"mouse"`, `"input"`, `"phone"`, `"wearable"`, `"computer"`, `"other"`.
 
 ---
 

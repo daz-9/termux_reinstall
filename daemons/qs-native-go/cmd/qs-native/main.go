@@ -80,7 +80,7 @@ func runDaemon(ctx context.Context, dbusAddr string) error {
 	weatherSvc := weather.New()
 	wlSvc := wlworkspaces.New()
 	x11Svc := x11.New()
-	audioSvc := audio.New()
+	audioSvc := audio.New(rishSvc.Pipe())
 	brightnessSvc := brightness.New(rishSvc.Pipe())
 	btSvc := bluetooth.New(rishSvc.Pipe())
 	clipSvc := clipboard.New()
@@ -243,6 +243,8 @@ func runClient(ctx context.Context, dbusAddr, sub string, args []string) error {
 		return c.CallVoid(ctx, bus.IfaceUi, "Trigger", args[0])
 	case "ui-stream":
 		return c.Subscribe(ctx, bus.IfaceUi, "UiAction", printFirstArg)
+	case "stream-all":
+		return runStreamAll(ctx, c)
 	default:
 		return fmt.Errorf("unknown subcommand %q", sub)
 	}
@@ -402,6 +404,13 @@ func dispatchBluetooth(ctx context.Context, c *bus.Client, args []string) error 
 	switch action {
 	case "status":
 		return printStringCall(c.CallString(ctx, bus.IfaceBluetooth, "Status"))
+	case "connected":
+		return printStringCall(c.CallString(ctx, bus.IfaceBluetooth, "ConnectedDevices"))
+	case "stream":
+		if out, err := c.CallString(ctx, bus.IfaceBluetooth, "Status"); err == nil && out != "" {
+			fmt.Println(out)
+		}
+		return c.Subscribe(ctx, bus.IfaceBluetooth, "BluetoothUpdated", printFirstArg)
 	case "toggle":
 		target := "toggle"
 		if len(args) > 1 {
@@ -473,6 +482,70 @@ func printStringCall(out string, err error) error {
 	}
 	fmt.Println(out)
 	return nil
+}
+
+func emitStreamLine(topic, raw string) {
+	if raw == "" {
+		return
+	}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
+		fmt.Printf("{\"topic\":%q,\"data\":%s}\n", topic, trimmed)
+		return
+	}
+	b, err := json.Marshal(trimmed)
+	if err != nil {
+		return
+	}
+	fmt.Printf("{\"topic\":%q,\"data\":%s}\n", topic, string(b))
+}
+
+func runStreamAll(ctx context.Context, c *bus.Client) error {
+	// Emit initial snapshots for all live topics on one connection.
+	type snap struct {
+		topic  string
+		iface  string
+		method string
+	}
+	snaps := []snap{
+		{"workspaces", bus.IfaceWayland, "Workspaces"},
+		{"windows", bus.IfaceWayland, "Windows"},
+		{"sysdiag", bus.IfaceSystem, "SysDiagSnapshot"},
+		{"audio", bus.IfaceAudio, "Status"},
+		{"media", bus.IfaceRish, "MediaStatus"},
+		{"bluetooth", bus.IfaceBluetooth, "Status"},
+	}
+	for _, sp := range snaps {
+		if out, err := c.CallString(ctx, sp.iface, sp.method); err == nil && out != "" {
+			emitStreamLine(sp.topic, out)
+		}
+	}
+
+	return c.SubscribeAll(ctx, func(name string, body []any) {
+		if len(body) == 0 {
+			return
+		}
+		s, ok := body[0].(string)
+		if !ok || s == "" {
+			return
+		}
+		switch name {
+		case bus.IfaceUi + ".UiAction":
+			emitStreamLine("ui", s)
+		case bus.IfaceWayland + ".WorkspacesUpdated":
+			emitStreamLine("workspaces", s)
+		case bus.IfaceWayland + ".WindowsUpdated":
+			emitStreamLine("windows", s)
+		case bus.IfaceAudio + ".AudioUpdated":
+			emitStreamLine("audio", s)
+		case bus.IfaceSystem + ".SysDiagUpdated":
+			emitStreamLine("sysdiag", s)
+		case bus.IfaceRish + ".MediaUpdated":
+			emitStreamLine("media", s)
+		case bus.IfaceBluetooth + ".BluetoothUpdated":
+			emitStreamLine("bluetooth", s)
+		}
+	})
 }
 
 func printFirstArg(body []any) {

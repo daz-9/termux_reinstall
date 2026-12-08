@@ -10,15 +10,25 @@ default_border pixel 2
 default_floating_border pixel 2
 hide_edge_borders none
 
-# SwayFX visual effects (rounded corners only — all other SceneFX effects disabled)
+# SwayFX visual effects (rounded corners + cheap wallpaper-only blur on windows and Quickshell)
 corner_radius 24
 smart_corner_radius disable
-blur disable
-blur_xray disable
+blur enable
+blur_xray enable
+blur_passes 2
+blur_radius 5
 shadows disable
 shadows_on_csd disable
 default_dim_inactive 0.0
 titlebar_separator disable
+
+# Quickshell layer-shell blur (bar/dock/drawers only, never the invisible dismiss backdrop)
+layer_effects "qs-bar" blur enable
+layer_effects "qs-bar" blur_ignore_transparent enable
+layer_effects "qs-bar" corner_radius 18
+layer_effects "qs-dock" blur enable
+layer_effects "qs-dock" blur_ignore_transparent enable
+layer_effects "qs-dock" corner_radius 24
 
 # Catppuccin Mocha borders (matching Quickshell left bar: 2px #313244)
 client.focused          #313244 #1e1e2e #cdd6f4 #cba6f7 #313244

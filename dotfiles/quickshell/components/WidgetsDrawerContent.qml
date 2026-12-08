@@ -38,11 +38,11 @@ Item {
         color: Theme.colPopupBase
         border.color: Theme.colSurface1
         border.width: 2
-        layer.enabled: true
+        layer.enabled: drawerSlideAnim.running || drawerDrag.active
 
         Behavior on x {
             enabled: !drawerDrag.active
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { id: drawerSlideAnim; duration: 200; easing.type: Easing.OutQuint }
         }
 
         DragHandler {

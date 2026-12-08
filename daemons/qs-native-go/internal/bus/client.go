@@ -68,6 +68,33 @@ func (c *Client) Subscribe(ctx context.Context, iface, signalName string, handle
 	}
 }
 
+// SubscribeAll listens for all D-Bus signals emitted from ObjectPath on a single connection.
+func (c *Client) SubscribeAll(ctx context.Context, handler func(name string, body []any)) error {
+	if err := c.conn.AddMatchSignal(
+		dbus.WithMatchObjectPath(ObjectPath),
+	); err != nil {
+		return fmt.Errorf("add match signal all: %w", err)
+	}
+
+	ch := make(chan *dbus.Signal, 64)
+	c.conn.Signal(ch)
+	defer c.conn.RemoveSignal(ch)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case sig, ok := <-ch:
+			if !ok {
+				return nil
+			}
+			if sig != nil && sig.Path == ObjectPath && handler != nil {
+				handler(sig.Name, sig.Body)
+			}
+		}
+	}
+}
+
 // Close closes the D-Bus connection.
 func (c *Client) Close() error {
 	return c.conn.Close()

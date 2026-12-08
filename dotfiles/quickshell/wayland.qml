@@ -170,6 +170,7 @@ ShellRoot {
 
     WidgetHub {
         id: widgetHub
+        externalStreams: true
         widgetsOpen: root.widgetsOpen
         notifsOpen: root.notifsOpen
         quickSettingsOpen: root.quickSettingsOpen
@@ -190,7 +191,7 @@ ShellRoot {
 
     Timer {
         id: widgetsCloseTimer
-        interval: 190
+        interval: 220
         repeat: false
         onTriggered: {
             if (!root.widgetsOpen) {
@@ -202,7 +203,7 @@ ShellRoot {
 
     Timer {
         id: notifsCloseTimer
-        interval: 190
+        interval: 220
         repeat: false
         onTriggered: {
             if (!root.notifsOpen) {
@@ -226,7 +227,7 @@ ShellRoot {
 
     Timer {
         id: quickSettingsCloseTimer
-        interval: 190
+        interval: 220
         repeat: false
         onTriggered: {
             if (!root.quickSettingsOpen) {
@@ -236,126 +237,88 @@ ShellRoot {
         }
     }
 
-    // Keyboard-driven drawer actions relayed from Sway via qs-native-go D-Bus (org.termux.QsNative.Ui)
+    // Single multiplexed D-Bus stream client (replaces 7 separate Go stream processes)
     Process {
-        id: uiStreamProc
-        command: [root.qsGoBin, "ui-stream"]
+        id: allStreamProc
+        command: [root.qsGoBin, "stream-all"]
         running: true
         onRunningChanged: {
-            if (!running) uiStreamRestartTimer.restart();
+            if (!running) allStreamRestartTimer.restart();
         }
         stdout: SplitParser {
             onRead: line => {
-                const act = (line || "").trim();
-                if (act === "toggle-quicksettings") root.toggleQuickSettings();
-                else if (act === "toggle-widgets") root.toggleWidgets();
-                else if (act === "toggle-notifications") root.toggleNotifications();
-                else if (act === "close-all") root.closeAllMenus();
+                try {
+                    const msg = JSON.parse((line || "").trim() || "{}");
+                    const topic = msg.topic;
+                    const d = msg.data;
+                    if (!topic || d === undefined || d === null) return;
+
+                    if (topic === "ui") {
+                        const act = String(d).trim();
+                        if (act === "toggle-quicksettings") root.toggleQuickSettings();
+                        else if (act === "toggle-widgets") root.toggleWidgets();
+                        else if (act === "toggle-notifications") root.toggleNotifications();
+                        else if (act === "close-all") root.closeAllMenus();
+                    } else if (topic === "workspaces") {
+                        const list = Array.isArray(d.workspaces) ? d.workspaces : [];
+                        const byNum = {};
+                        for (let i = 0; i < list.length; i++) {
+                            const n = parseInt(list[i].name, 10);
+                            if (!isNaN(n)) byNum[n] = list[i];
+                        }
+                        const next = [];
+                        for (let n = 1; n <= 6; n++) {
+                            const ws = byNum[n];
+                            next.push({
+                                num: n,
+                                focused: ws ? Boolean(ws.active) : false,
+                                occupied: Boolean(ws),
+                                urgent: ws ? Boolean(ws.urgent) : false
+                            });
+                        }
+                        root.syncDesktopStates(next);
+                    } else if (topic === "windows") {
+                        const wins = Array.isArray(d.windows) ? d.windows : [];
+                        let focusedWin = null;
+                        for (let i = 0; i < wins.length; i++) {
+                            if (wins[i].focused || (d.focused_id && wins[i].id === d.focused_id)) {
+                                focusedWin = wins[i];
+                                break;
+                            }
+                        }
+                        root.swayFocusedTitle = (focusedWin && focusedWin.title && String(focusedWin.title).length > 0)
+                            ? String(focusedWin.title)
+                            : "Ready";
+                    } else if (topic === "audio") {
+                        if (d.volume_pct !== undefined) root.volumePct = Number(d.volume_pct) || 0;
+                        if (d.muted !== undefined) root.muted = Boolean(d.muted);
+                    } else if (topic === "sysdiag") {
+                        if (d.cpu !== undefined) root.cpuPct = d.cpu;
+                        if (d.gpu !== undefined) root.gpuPct = d.gpu;
+                        if (d.mem_used !== undefined) root.memUsed = String(d.mem_used);
+                        if (d.mem_total !== undefined) root.memTotal = String(d.mem_total);
+                        if (d.mem_pct !== undefined) root.memPct = d.mem_pct;
+                        if (d.bat_pct !== undefined) root.batPct = d.bat_pct;
+                        if (d.bat_status !== undefined) root.batStatus = String(d.bat_status);
+                        if (d.temp_c !== null && d.temp_c !== undefined) root.tempC = d.temp_c;
+                        if (d.watts !== undefined) root.batWatts = String(d.watts);
+                        if (d.wifi_ok !== undefined) root.wifiOk = Boolean(d.wifi_ok);
+                        if (d.wifi_rate !== undefined) root.wifiRate = d.wifi_rate;
+                    } else if (topic === "media") {
+                        widgetHub.handleHubMessage(d);
+                    } else if (topic === "bluetooth") {
+                        widgetHub.applyBluetoothPayload(d);
+                    }
+                } catch (e) {}
             }
         }
     }
 
     Timer {
-        id: uiStreamRestartTimer
+        id: allStreamRestartTimer
         interval: 1500
         repeat: false
-        onTriggered: uiStreamProc.running = true
-    }
-
-    // Sway live workspace & window streams via qs-native-go
-    Process {
-        id: swayWsStreamProc
-        command: [root.qsGoBin, "wl-workspaces"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const d = JSON.parse((line || "").trim() || "{}");
-                    const list = Array.isArray(d.workspaces) ? d.workspaces : [];
-                    const byNum = {};
-                    for (let i = 0; i < list.length; i++) {
-                        const n = parseInt(list[i].name, 10);
-                        if (!isNaN(n)) {
-                            byNum[n] = list[i];
-                        }
-                    }
-                    const next = [];
-                    for (let n = 1; n <= 6; n++) {
-                        const ws = byNum[n];
-                        next.push({
-                            num: n,
-                            focused: ws ? Boolean(ws.active) : false,
-                            occupied: Boolean(ws),
-                            urgent: ws ? Boolean(ws.urgent) : false
-                        });
-                    }
-                    root.syncDesktopStates(next);
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: swayWinStreamProc
-        command: [root.qsGoBin, "wl-windows"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const d = JSON.parse((line || "").trim() || "{}");
-                    const wins = Array.isArray(d.windows) ? d.windows : [];
-                    let focusedWin = null;
-                    for (let i = 0; i < wins.length; i++) {
-                        if (wins[i].focused || (d.focused_id && wins[i].id === d.focused_id)) {
-                            focusedWin = wins[i];
-                            break;
-                        }
-                    }
-                    root.swayFocusedTitle = (focusedWin && focusedWin.title && String(focusedWin.title).length > 0)
-                        ? String(focusedWin.title)
-                        : "Ready";
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: audioStreamProc
-        command: [root.qsGoBin, "audio-stream"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const d = JSON.parse((line || "").trim() || "{}");
-                    if (d.volume_pct !== undefined) root.volumePct = Number(d.volume_pct) || 0;
-                    if (d.muted !== undefined) root.muted = Boolean(d.muted);
-                } catch (e) {}
-            }
-        }
-    }
-
-    Process {
-        id: sysDiagProc
-        command: [root.qsGoBin, "sys-diag"]
-        running: true
-        stdout: SplitParser {
-            onRead: line => {
-                try {
-                    const d = JSON.parse(line);
-                    if (d.cpu !== undefined) root.cpuPct = d.cpu;
-                    if (d.gpu !== undefined) root.gpuPct = d.gpu;
-                    if (d.mem_used !== undefined) root.memUsed = String(d.mem_used);
-                    if (d.mem_total !== undefined) root.memTotal = String(d.mem_total);
-                    if (d.mem_pct !== undefined) root.memPct = d.mem_pct;
-                    if (d.bat_pct !== undefined) root.batPct = d.bat_pct;
-                    if (d.bat_status !== undefined) root.batStatus = String(d.bat_status);
-                    if (d.temp_c !== null && d.temp_c !== undefined) root.tempC = d.temp_c;
-                    if (d.watts !== undefined) root.batWatts = String(d.watts);
-                    if (d.wifi_ok !== undefined) root.wifiOk = Boolean(d.wifi_ok);
-                    if (d.wifi_rate !== undefined) root.wifiRate = d.wifi_rate;
-                } catch (e) {}
-            }
-        }
+        onTriggered: allStreamProc.running = true
     }
 
     Timer {
@@ -382,6 +345,7 @@ ShellRoot {
         }
         implicitHeight: 54
         color: "transparent"
+        WlrLayershell.namespace: "qs-bar"
         WlrLayershell.layer: WlrLayer.Top
 
         Rectangle {
@@ -426,9 +390,100 @@ ShellRoot {
                     }
                 }
 
+                // Read-only Now Playing Pill (platform logo + live equalizer + track/artist)
+                Rectangle {
+                    id: mediaTopPill
+                    readonly property bool hasTrack: root.hub.mediaAvailable && root.hub.mediaTitle.length > 0 && root.hub.mediaTitle !== "Nothing Playing"
+                    readonly property color platColor: root.hub.mediaPlatformColor(root.hub.mediaPackage, root.hub.mediaApp)
+                    visible: hasTrack
+                    radius: 12
+                    color: Theme.colSurface
+                    border.color: root.hub.mediaPlaying ? platColor : Theme.colSurface1
+                    border.width: 1
+                    implicitHeight: 36
+                    implicitWidth: Math.min(340, mediaTopRow.implicitWidth + 24)
+                    clip: true
+
+                    Behavior on border.color { ColorAnimation { duration: 180 } }
+
+                    RowLayout {
+                        id: mediaTopRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 8
+
+                        // Platform logo
+                        Text {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: root.hub.mediaPlatformIcon(root.hub.mediaPackage, root.hub.mediaApp)
+                            color: mediaTopPill.platColor
+                            font.family: Theme.uiFont
+                            font.pixelSize: 17
+                        }
+
+                        // Static 3-bar equalizer (zero idle CPU cost; highlights when playing)
+                        Row {
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+                            height: 14
+
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: 3
+                                height: root.hub.mediaPlaying ? 9 : 4
+                                radius: 1.5
+                                color: root.hub.mediaPlaying ? mediaTopPill.platColor : Theme.colSubtext
+                                Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: 3
+                                height: root.hub.mediaPlaying ? 14 : 6
+                                radius: 1.5
+                                color: root.hub.mediaPlaying ? mediaTopPill.platColor : Theme.colSubtext
+                                Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: 3
+                                height: root.hub.mediaPlaying ? 7 : 4
+                                radius: 1.5
+                                color: root.hub.mediaPlaying ? mediaTopPill.platColor : Theme.colSubtext
+                                Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            }
+                        }
+
+                        // Track title + optional artist
+                        Text {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.maximumWidth: 240
+                            Layout.alignment: Qt.AlignVCenter
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                            text: root.hub.mediaTitle + (root.hub.mediaArtist.length > 0 && root.hub.mediaArtist !== "Checking MediaSession..." ? (" · " + root.hub.mediaArtist) : "")
+                            color: root.hub.mediaPlaying ? Theme.colText : Theme.colSubtext
+                            font.family: Theme.uiFont
+                            font.pixelSize: 14
+                            font.bold: root.hub.mediaPlaying
+                        }
+
+                        // Subtle paused glyph when paused
+                        Text {
+                            visible: !root.hub.mediaPlaying
+                            Layout.alignment: Qt.AlignVCenter
+                            text: "󰏤"
+                            color: Theme.colSubtext
+                            font.family: Theme.uiFont
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+
                 Text {
                     Layout.fillWidth: true
-                    Layout.maximumWidth: Math.max(80, topBarBg.width / 2 - wmPill.width - clockPill.width / 2 - 48)
+                    Layout.maximumWidth: Math.max(60, topBarBg.width / 2 - wmPill.width - (mediaTopPill.visible ? mediaTopPill.width + 12 : 0) - clockPill.width / 2 - 48)
                     elide: Text.ElideRight
                     text: root.focusedTitle
                     color: root.focusedTitle === "Ready" ? Theme.colSubtext : Theme.colText
@@ -694,6 +749,7 @@ ShellRoot {
         }
         implicitWidth: 128
         color: "transparent"
+        WlrLayershell.namespace: "qs-dock"
         WlrLayershell.layer: WlrLayer.Top
 
         readonly property bool compactDock: height > 0 && height < 1200
@@ -825,7 +881,7 @@ ShellRoot {
                     }
                 }
 
-                // Empty Dock Spacer -> 1-touch Widget Hub, 2-touch Notifications
+                // Empty Dock Spacer -> 1-touch Quick Settings, 2-touch/hold Notifications
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -836,17 +892,18 @@ ShellRoot {
                         spacing: 6
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: root.widgetsOpen ? "󰅁" : "󰅂"
-                            color: root.widgetsOpen ? Theme.colBlue : Theme.colSubtext
+                            text: (root.quickSettingsOpen || root.widgetsOpen) ? "󰅁" : "󰅂"
+                            color: root.quickSettingsOpen ? Theme.colBlue : (root.widgetsOpen ? Theme.colTeal : Theme.colSubtext)
                             font.family: Theme.uiFont
                             font.pixelSize: 22
+                            Behavior on color { ColorAnimation { duration: 120 } }
                         }
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 6
                             height: dockWindow.compactDock ? 18 : 38
                             radius: 3
-                            color: root.widgetsOpen ? Theme.colBlue : (root.notifsOpen ? Theme.colMauve : Theme.colSurface1)
+                            color: root.quickSettingsOpen ? Theme.colBlue : (root.widgetsOpen ? Theme.colTeal : (root.notifsOpen ? Theme.colMauve : Theme.colSurface1))
                             Behavior on color { ColorAnimation { duration: 120 } }
                         }
                         Text {
@@ -855,6 +912,7 @@ ShellRoot {
                             color: root.notifsOpen ? Theme.colMauve : Theme.colSubtext
                             font.family: Theme.uiFont
                             font.pixelSize: 20
+                            Behavior on color { ColorAnimation { duration: 120 } }
                         }
                     }
 
@@ -893,7 +951,7 @@ ShellRoot {
                                 } else if (_held) {
                                     _held = false;
                                 } else {
-                                    root.toggleWidgets();
+                                    root.toggleQuickSettings();
                                 }
                             }
                         }
@@ -1001,6 +1059,7 @@ ShellRoot {
         visible: root.drawersPrewarmed || root.backdropActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "qs-backdrop"
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: (root.widgetsOpen || root.notifsOpen || root.sessionOpen || root.quickSettingsOpen) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region { item: root.backdropActive ? backdropHit : backdropEmpty }
@@ -1040,6 +1099,7 @@ ShellRoot {
         visible: (root.drawersPrewarmed && widgetsLoader.status === Loader.Ready) || root.widgetsActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "qs-drawer"
         WlrLayershell.layer: WlrLayer.Overlay
         mask: Region { item: root.widgetsActive ? widgetsHit : widgetsEmpty }
 
@@ -1078,6 +1138,7 @@ ShellRoot {
         visible: (root.drawersPrewarmed && notifsLoader.status === Loader.Ready) || root.notifsActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "qs-drawer"
         WlrLayershell.layer: WlrLayer.Overlay
         mask: Region { item: root.notifsActive ? notifsHit : notifsEmpty }
 
@@ -1116,6 +1177,7 @@ ShellRoot {
         visible: (root.drawersPrewarmed && quickSettingsLoader.status === Loader.Ready) || root.quickSettingsActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "qs-drawer"
         WlrLayershell.layer: WlrLayer.Overlay
         mask: Region { item: root.quickSettingsActive ? quickSettingsHit : quickSettingsEmpty }
 
@@ -1165,6 +1227,7 @@ ShellRoot {
         visible: root.sessionActive
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "qs-dock"
         WlrLayershell.layer: WlrLayer.Overlay
 
         SessionMenuContent {

@@ -16,8 +16,10 @@ Rectangle {
     implicitHeight: btn.buttonHeight
     radius: 18
     color: area.pressed ? Theme.colBlue : (btn.active ? btn.activeColor : btn.baseColor)
+    scale: area.pressed ? 0.90 : 1.0
 
-    Behavior on color { ColorAnimation { duration: 80 } }
+    Behavior on color { ColorAnimation { duration: 110 } }
+    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
     Column {
         anchors.centerIn: parent

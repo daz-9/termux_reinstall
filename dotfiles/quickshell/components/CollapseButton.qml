@@ -8,8 +8,13 @@ Rectangle {
     height: 44
     radius: 16
     color: btnArea.pressed ? Theme.colBlue : Theme.colPopupBase
-    border.color: Theme.colSurface1
+    border.color: btnArea.pressed ? Theme.colBlue : Theme.colSurface1
     border.width: 1
+    scale: btnArea.pressed ? 0.93 : 1.0
+
+    Behavior on color { ColorAnimation { duration: 100 } }
+    Behavior on border.color { ColorAnimation { duration: 120 } }
+    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
     Row {
         id: collapseRow

@@ -10,6 +10,7 @@ Scope {
     property bool widgetsOpen: false
     property bool notifsOpen: false
     property bool quickSettingsOpen: false
+    property bool externalStreams: false
 
     // Brightness state
     property bool brightnessOk: false
@@ -19,9 +20,15 @@ Scope {
     property real _lastBrightnessMs: 0
 
     // Bluetooth state
+    property bool bluetoothProbing: false
     property bool bluetoothOk: false
     property bool bluetoothEnabled: false
     property bool bluetoothConnected: false
+    property int bluetoothConnectedCount: 0
+    property string bluetoothActiveDevice: ""
+    property var bluetoothDevices: []
+    property var bluetoothConnectedDevices: []
+    property var bluetoothPairedDevices: []
     property real _lastBluetoothMs: 0
 
     // Android / Termux:API / Shizuku state
@@ -133,15 +140,17 @@ Scope {
 
     Timer {
         id: qsOpenRefreshTimer
-        interval: 180
+        interval: 240
         repeat: false
         onTriggered: {
             if (!hub.quickSettingsOpen) return;
             hub.refreshBrightness();
-            hub.refreshBluetooth();
             hub.refreshWifiIfStale();
             hub.refreshFocus();
-            hub.refreshMedia();
+            if (!hub.externalStreams) {
+                hub.refreshBluetooth();
+                hub.refreshMedia();
+            }
         }
     }
 
@@ -193,9 +202,44 @@ Scope {
         brightnessDelayTimer.restart();
     }
 
+    function applyBluetoothPayload(d) {
+        if (!d || typeof d !== "object") return;
+        if (d.ok !== undefined) hub.bluetoothOk = Boolean(d.ok);
+        if (d.enabled !== undefined) hub.bluetoothEnabled = Boolean(d.enabled);
+        if (d.connected !== undefined) hub.bluetoothConnected = Boolean(d.connected);
+        if (d.connected_count !== undefined) hub.bluetoothConnectedCount = Number(d.connected_count) || 0;
+        if (d.active_device !== undefined) hub.bluetoothActiveDevice = String(d.active_device || "");
+        else hub.bluetoothActiveDevice = "";
+        if (Array.isArray(d.devices)) {
+            hub.bluetoothDevices = d.devices;
+            const conn = [];
+            const paired = [];
+            for (let i = 0; i < d.devices.length; i++) {
+                const dev = d.devices[i];
+                if (dev && dev.connected) conn.push(dev);
+                else if (dev) paired.push(dev);
+            }
+            hub.bluetoothConnectedDevices = conn;
+            hub.bluetoothPairedDevices = paired;
+        }
+    }
+
+    function bluetoothKindIcon(kind) {
+        const k = String(kind || "").toLowerCase();
+        if (k === "audio") return "󰋋";
+        if (k === "keyboard") return "󰌌";
+        if (k === "mouse") return "󰍽";
+        if (k === "input") return "󰊴";
+        if (k === "phone") return "󰏲";
+        if (k === "wearable") return "󰢗";
+        if (k === "computer") return "󰌢";
+        return "󰂯";
+    }
+
     function refreshBluetooth() {
         if (!bluetoothStatusProc.running) {
             hub._lastBluetoothMs = Date.now();
+            hub.bluetoothProbing = true;
             bluetoothStatusProc.running = true;
         }
     }
@@ -203,7 +247,14 @@ Scope {
     function toggleBluetooth() {
         const target = hub.bluetoothEnabled ? "off" : "on";
         hub.bluetoothEnabled = !hub.bluetoothEnabled;
-        if (!hub.bluetoothEnabled) hub.bluetoothConnected = false;
+        if (!hub.bluetoothEnabled) {
+            hub.bluetoothConnected = false;
+            hub.bluetoothConnectedCount = 0;
+            hub.bluetoothActiveDevice = "";
+            hub.bluetoothDevices = [];
+            hub.bluetoothConnectedDevices = [];
+            hub.bluetoothPairedDevices = [];
+        }
         Quickshell.execDetached([hub.qsGoBin, "bluetooth", "toggle", target]);
         btDelayTimer.restart();
     }
@@ -355,6 +406,33 @@ Scope {
         return m + ":" + (rem < 10 ? "0" + rem : rem);
     }
 
+    function mediaPlatformIcon(pkg, app) {
+        const s = (String(pkg || "") + " " + String(app || "")).toLowerCase();
+        if (s.indexOf("spotify") >= 0) return "󰓇";
+        if (s.indexOf("youtube") >= 0 || s.indexOf("revanced") >= 0 || s.indexOf("newpipe") >= 0 || s.indexOf("metrolist") >= 0 || s.indexOf("innertune") >= 0 || s.indexOf("rimusic") >= 0 || s.indexOf("vanced") >= 0) return "󰗃";
+        if (s.indexOf("soundcloud") >= 0) return "󰓀";
+        if (s.indexOf("apple") >= 0 && s.indexOf("music") >= 0) return "󰎆";
+        if (s.indexOf("twitch") >= 0) return "󰕃";
+        if (s.indexOf("discord") >= 0) return "󰙯";
+        if (s.indexOf("vlc") >= 0) return "󰕼";
+        if (s.indexOf("firefox") >= 0) return "󰈹";
+        if (s.indexOf("chrome") >= 0 || s.indexOf("chromium") >= 0 || s.indexOf("brave") >= 0 || s.indexOf("vivaldi") >= 0 || s.indexOf("edge") >= 0) return "󰊯";
+        if (s.indexOf("podcast") >= 0 || s.indexOf("pocketcasts") >= 0 || s.indexOf("antennapod") >= 0) return "󰦔";
+        if (s.indexOf("plex") >= 0 || s.indexOf("jellyfin") >= 0) return "󰚺";
+        return "󰎈";
+    }
+
+    function mediaPlatformColor(pkg, app) {
+        const s = (String(pkg || "") + " " + String(app || "")).toLowerCase();
+        if (s.indexOf("spotify") >= 0) return Theme.colGreen;
+        if (s.indexOf("youtube") >= 0 || s.indexOf("revanced") >= 0 || s.indexOf("newpipe") >= 0 || s.indexOf("metrolist") >= 0 || s.indexOf("innertune") >= 0 || s.indexOf("rimusic") >= 0 || s.indexOf("vanced") >= 0) return Theme.colRed;
+        if (s.indexOf("soundcloud") >= 0 || s.indexOf("vlc") >= 0 || s.indexOf("plex") >= 0 || s.indexOf("jellyfin") >= 0) return Theme.colPeach;
+        if (s.indexOf("apple") >= 0 && s.indexOf("music") >= 0) return Theme.colRed;
+        if (s.indexOf("twitch") >= 0 || s.indexOf("podcast") >= 0 || s.indexOf("pocketcasts") >= 0) return Theme.colMauve;
+        if (s.indexOf("discord") >= 0 || s.indexOf("chrome") >= 0 || s.indexOf("chromium") >= 0 || s.indexOf("firefox") >= 0 || s.indexOf("brave") >= 0) return Theme.colBlue;
+        return Theme.colMauve;
+    }
+
     function refreshMedia() {
         if (!mediaStatusProc.running) {
             mediaStatusProc.running = true;
@@ -366,6 +444,7 @@ Scope {
             hub.mediaPlaying = !hub.mediaPlaying;
             hub.mediaState = hub.mediaPlaying ? "PLAYING" : "PAUSED";
         }
+        mediaPollTimer.restart();
         Quickshell.execDetached([hub.qsGoBin, "media-action", act]);
     }
 
@@ -678,7 +757,7 @@ Scope {
     Process {
         id: mediaStreamProc
         command: [hub.qsGoBin, "media-stream"]
-        running: true
+        running: !hub.externalStreams
         stdout: SplitParser {
             onRead: line => {
                 try {
@@ -811,13 +890,29 @@ Scope {
         id: bluetoothStatusProc
         command: [hub.qsGoBin, "bluetooth", "status"]
         running: false
+        onRunningChanged: {
+            if (!running) hub.bluetoothProbing = false;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
+                hub.bluetoothProbing = false;
                 try {
                     const d = JSON.parse((this.text || "").trim() || "{}");
-                    if (d.ok !== undefined) hub.bluetoothOk = Boolean(d.ok);
-                    if (d.enabled !== undefined) hub.bluetoothEnabled = Boolean(d.enabled);
-                    if (d.connected !== undefined) hub.bluetoothConnected = Boolean(d.connected);
+                    hub.applyBluetoothPayload(d);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: bluetoothStreamProc
+        command: [hub.qsGoBin, "bluetooth", "stream"]
+        running: !hub.externalStreams && hub.quickSettingsOpen
+        stdout: SplitParser {
+            onRead: line => {
+                try {
+                    const d = JSON.parse((line || "").trim() || "{}");
+                    hub.applyBluetoothPayload(d);
                 } catch (e) {}
             }
         }
@@ -877,6 +972,7 @@ Scope {
     }
 
     Timer {
+        id: mediaPollTimer
         interval: 5000
         running: hub.widgetsOpen || hub.quickSettingsOpen
         repeat: true

@@ -147,25 +147,30 @@ Rectangle {
 
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 28
+            spacing: 32
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 56
-                height: 56
-                radius: 16
-                color: prevArea.pressed ? Theme.colBlue : "transparent"
+                width: 76
+                height: 76
+                radius: 22
+                color: prevArea.pressed ? Theme.colBlue : Theme.colPopupBase
+                border.color: prevArea.pressed ? Theme.colBlue : Theme.colSurface1
+                border.width: 1
+                scale: prevArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: "󰒮"
-                    color: prevArea.pressed ? Theme.colDark : Theme.colSubtext
+                    color: prevArea.pressed ? Theme.colDark : Theme.colText
                     font.family: Theme.uiFont
-                    font.pixelSize: 32
+                    font.pixelSize: 36
                 }
                 MouseArea {
                     id: prevArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {
@@ -178,22 +183,28 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: 62
-                height: 62
-                radius: 31
-                color: playArea.pressed ? Theme.colBlue : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
+                width: 86
+                height: 86
+                radius: 43
+                color: playArea.pressed ? Theme.colBlue : Theme.colPopupBase
+                border.color: playArea.pressed ? Theme.colBlue : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
+                border.width: 2
+                scale: playArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on border.color { ColorAnimation { duration: 150 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: hub.mediaPlaying ? "󰏤" : "󰐊"
-                    color: Theme.colDark
+                    color: playArea.pressed ? Theme.colDark : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
                     font.family: Theme.uiFont
-                    font.pixelSize: 30
+                    font.pixelSize: 40
                 }
                 MouseArea {
                     id: playArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {
@@ -207,22 +218,27 @@ Rectangle {
             }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 56
-                height: 56
-                radius: 16
-                color: nextArea.pressed ? Theme.colBlue : "transparent"
+                width: 76
+                height: 76
+                radius: 22
+                color: nextArea.pressed ? Theme.colBlue : Theme.colPopupBase
+                border.color: nextArea.pressed ? Theme.colBlue : Theme.colSurface1
+                border.width: 1
+                scale: nextArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: "󰒭"
-                    color: nextArea.pressed ? Theme.colDark : Theme.colSubtext
+                    color: nextArea.pressed ? Theme.colDark : Theme.colText
                     font.family: Theme.uiFont
-                    font.pixelSize: 32
+                    font.pixelSize: 36
                 }
                 MouseArea {
                     id: nextArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {
@@ -378,27 +394,30 @@ Rectangle {
 
         Row {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 38
+            spacing: 42
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 72
-                height: 72
-                radius: 18
+                width: 96
+                height: 96
+                radius: 26
                 color: expPrevArea.pressed ? Theme.colBlue : Theme.colPopupBase
-                border.color: Theme.colSurface1
+                border.color: expPrevArea.pressed ? Theme.colBlue : Theme.colSurface1
                 border.width: 1
+                scale: expPrevArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: "󰒮"
                     color: expPrevArea.pressed ? Theme.colDark : Theme.colText
                     font.family: Theme.uiFont
-                    font.pixelSize: 38
+                    font.pixelSize: 46
                 }
                 MouseArea {
                     id: expPrevArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {
@@ -411,22 +430,28 @@ Rectangle {
                 }
             }
             Rectangle {
-                width: 86
-                height: 86
-                radius: 43
-                color: expPlayArea.pressed ? Theme.colBlue : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
+                width: 112
+                height: 112
+                radius: 56
+                color: expPlayArea.pressed ? Theme.colBlue : Theme.colPopupBase
+                border.color: expPlayArea.pressed ? Theme.colBlue : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
+                border.width: 2
+                scale: expPlayArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on border.color { ColorAnimation { duration: 150 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: hub.mediaPlaying ? "󰏤" : "󰐊"
-                    color: Theme.colDark
+                    color: expPlayArea.pressed ? Theme.colDark : (hub.mediaPlaying ? Theme.colGreen : Theme.colBlue)
                     font.family: Theme.uiFont
-                    font.pixelSize: 40
+                    font.pixelSize: 50
                 }
                 MouseArea {
                     id: expPlayArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {
@@ -440,24 +465,27 @@ Rectangle {
             }
             Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 72
-                height: 72
-                radius: 18
+                width: 96
+                height: 96
+                radius: 26
                 color: expNextArea.pressed ? Theme.colBlue : Theme.colPopupBase
-                border.color: Theme.colSurface1
+                border.color: expNextArea.pressed ? Theme.colBlue : Theme.colSurface1
                 border.width: 1
+                scale: expNextArea.pressed ? 0.90 : 1.0
+                Behavior on color { ColorAnimation { duration: 100 } }
+                Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
                 Text {
                     anchors.centerIn: parent
                     text: "󰒭"
                     color: expNextArea.pressed ? Theme.colDark : Theme.colText
                     font.family: Theme.uiFont
-                    font.pixelSize: 38
+                    font.pixelSize: 46
                 }
                 MouseArea {
                     id: expNextArea
                     property bool _held: false
                     anchors.fill: parent
-                    anchors.margins: -6
+                    anchors.margins: -8
                     pressAndHoldInterval: 380
                     onPressed: _held = false
                     onPressAndHold: {

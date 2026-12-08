@@ -193,18 +193,23 @@ type BrightnessPayload struct {
 }
 
 type BluetoothDevice struct {
-	Address    string `json:"address"`
-	Name       string `json:"name"`
-	Connected  bool   `json:"connected"`
-	BatteryPct int    `json:"battery_pct,omitempty"`
-	Kind       string `json:"kind,omitempty"`
+	Address    string   `json:"address"`
+	Name       string   `json:"name"`
+	Connected  bool     `json:"connected"`
+	Active     bool     `json:"active,omitempty"`
+	BatteryPct *int     `json:"battery_pct,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Transport  string   `json:"transport,omitempty"`
+	Profiles   []string `json:"profiles,omitempty"`
 }
 
 type BluetoothStatusPayload struct {
-	OK        bool              `json:"ok"`
-	Enabled   bool              `json:"enabled"`
-	Connected bool              `json:"connected"`
-	Devices   []BluetoothDevice `json:"devices"`
+	OK             bool              `json:"ok"`
+	Enabled        bool              `json:"enabled"`
+	Connected      bool              `json:"connected"`
+	ConnectedCount int               `json:"connected_count"`
+	ActiveDevice   string            `json:"active_device,omitempty"`
+	Devices        []BluetoothDevice `json:"devices"`
 }
 
 type ClipboardEntry struct {
