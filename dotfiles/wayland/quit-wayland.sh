@@ -51,19 +51,31 @@ for proc in quickshell qs-native shoji-bar-4 swaybg swayfx sway Xwayland rofi fo
   pkill -9 -x "$proc" 2>/dev/null || true
 done
 pkill -9 -f "com.termux.x11" 2>/dev/null || true
+pkill -9 -f "com.termux.gui" 2>/dev/null || true
 
-# Kill root-owned evdev keyboard bridge if running
+# Kill root-owned evdev keyboard bridge and force-stop Termux:GUI app
 if command -v su >/dev/null 2>&1; then
-  su -c 'pkill -x tgui-evdev-kbd 2>/dev/null; sleep 0.1; pkill -9 -x tgui-evdev-kbd 2>/dev/null' >/dev/null 2>&1 || true
+  su -c 'pkill -x tgui-evdev-kbd 2>/dev/null; sleep 0.1; pkill -9 -x tgui-evdev-kbd 2>/dev/null; am force-stop com.termux.gui 2>/dev/null || true' >/dev/null 2>&1 || true
+elif command -v rish >/dev/null 2>&1; then
+  rish -c 'am force-stop com.termux.gui' >/dev/null 2>&1 || true
 fi
 
-# Stop audio and D-Bus session bus
+# Stop audio, D-Bus session bus, and session-spawned background daemons
 if command -v pulseaudio >/dev/null 2>&1; then
   pulseaudio --kill >/dev/null 2>&1 || true
 fi
 if [ -n "${DBUS_SESSION_BUS_PID:-}" ]; then
   kill "$DBUS_SESSION_BUS_PID" 2>/dev/null || true
 fi
+for proc in gnome-keyring-d gvfsd dbus-launch dbus-daemon; do
+  pkill -x "$proc" 2>/dev/null || true
+done
+pkill -f "termux-api BatteryStatus" 2>/dev/null || true
+sleep 0.2
+for proc in gnome-keyring-d gvfsd dbus-launch dbus-daemon; do
+  pkill -9 -x "$proc" 2>/dev/null || true
+done
+pkill -9 -f "termux-api BatteryStatus" 2>/dev/null || true
 
 # Clean up runtime sockets and lockfiles
 rm -f \
@@ -73,4 +85,5 @@ rm -f \
   "$XDG_RUNTIME_DIR"/sway-ipc.* \
   "$XDG_RUNTIME_DIR"/swayfx-evdev-kbd.sock \
   "$XDG_RUNTIME_DIR"/shoji-bar-4.*.sock \
-  "$XDG_RUNTIME_DIR"/qs-native.dbus
+  "$XDG_RUNTIME_DIR"/qs-native.dbus \
+  "$XDG_RUNTIME_DIR"/dbus-*

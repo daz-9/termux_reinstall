@@ -363,7 +363,7 @@ Rectangle {
                                 text: modelData.k
                                 color: Theme.colSubtext
                                 font.family: Theme.uiFont
-                                font.pixelSize: 14
+                                font.pixelSize: Theme.minFontSize
                             }
                             Text {
                                 width: parent.width
@@ -448,7 +448,7 @@ Rectangle {
                                 text: modelData.k
                                 color: Theme.colSubtext
                                 font.family: Theme.uiFont
-                                font.pixelSize: 14
+                                font.pixelSize: Theme.minFontSize
                             }
                             Text {
                                 width: parent.width

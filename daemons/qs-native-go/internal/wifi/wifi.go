@@ -13,6 +13,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/termux-reinstall/qs-native-go/internal/cmdutil"
 	"github.com/termux-reinstall/qs-native-go/internal/rish"
 	"github.com/termux-reinstall/qs-native-go/internal/types"
 )
@@ -72,10 +73,87 @@ func dedupSortNetworks(entries []types.WifiNetwork) []types.WifiNetwork {
 	return out
 }
 
+var (
+	reCmdWifiSSID  = regexp.MustCompile(`SSID:\s*"([^"]*)"`)
+	reCmdWifiIP    = regexp.MustCompile(`IP:\s*/?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)`)
+	reCmdWifiState = regexp.MustCompile(`Supplicant state:\s*([A-Z_]+)`)
+	reCmdWifiRSSI  = regexp.MustCompile(`RSSI:\s*(-?\d+)`)
+	reCmdWifiRate  = regexp.MustCompile(`Link speed:\s*(\d+)\s*Mbps`)
+	reCmdWifiFreq  = regexp.MustCompile(`Frequency:\s*(\d+)\s*MHz`)
+)
+
+func parseCmdWifiStatus(raw string) (types.WifiStatusPayload, bool) {
+	if !strings.Contains(raw, "Wifi is ") {
+		return types.WifiStatusPayload{}, false
+	}
+	if strings.Contains(raw, "Wifi is disabled") {
+		return types.WifiStatusPayload{OK: false, Enabled: false}, true
+	}
+	enabled := strings.Contains(raw, "Wifi is enabled")
+	infoLine := ""
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "WifiInfo:") {
+			infoLine = trimmed
+			break
+		}
+	}
+	if infoLine == "" {
+		return types.WifiStatusPayload{OK: false, Enabled: enabled}, true
+	}
+	var ssid, ip, state string
+	var rssi, rate int
+	var freq uint32
+	if m := reCmdWifiSSID.FindStringSubmatch(infoLine); len(m) == 2 {
+		ssid = strings.TrimSpace(m[1])
+		if ssid == "<unknown ssid>" {
+			ssid = ""
+		}
+	}
+	if m := reCmdWifiIP.FindStringSubmatch(infoLine); len(m) == 2 {
+		ip = m[1]
+	}
+	if m := reCmdWifiState.FindStringSubmatch(infoLine); len(m) == 2 {
+		state = strings.ToUpper(strings.TrimSpace(m[1]))
+	}
+	if m := reCmdWifiRSSI.FindStringSubmatch(infoLine); len(m) == 2 {
+		rssi, _ = strconv.Atoi(m[1])
+	}
+	if m := reCmdWifiRate.FindStringSubmatch(infoLine); len(m) == 2 {
+		rate, _ = strconv.Atoi(m[1])
+	}
+	if m := reCmdWifiFreq.FindStringSubmatch(infoLine); len(m) == 2 {
+		if f, err := strconv.ParseUint(m[1], 10, 32); err == nil {
+			freq = uint32(f)
+		}
+	}
+	ok := state == "COMPLETED" && ip != ""
+	return types.WifiStatusPayload{
+		OK:       ok,
+		Enabled:  enabled || ok,
+		SSID:     ssid,
+		IP:       ip,
+		RSSI:     rssi,
+		RateMbps: rate,
+		FreqMHz:  freq,
+		Band:     bandForFreq(freq),
+	}, true
+}
+
 func (s *Service) queryStatus() types.WifiStatusPayload {
+	if s.rishPipe != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		raw, err := s.rishPipe.Exec(ctx, "cmd wifi status")
+		cancel()
+		if err == nil {
+			if pl, ok := parseCmdWifiStatus(raw); ok {
+				return pl
+			}
+		}
+	}
 	if bin, err := exec.LookPath("termux-wifi-connectioninfo"); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		out, err := exec.CommandContext(ctx, bin).Output()
+		out, err := cmdutil.Output(ctx, bin)
 		cancel()
 		if err == nil {
 			var parsed struct {
@@ -218,7 +296,7 @@ func scanViaTermuxAPI() types.WifiScanPayload {
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3500*time.Millisecond)
-	out, err := exec.CommandContext(ctx, bin).Output()
+	out, err := cmdutil.Output(ctx, bin)
 	cancel()
 	if err != nil {
 		return types.WifiScanPayload{

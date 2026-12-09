@@ -77,6 +77,6 @@ bindsym $mod+a exec $HOME/.local/bin/qs-native-go ui toggle-widgets
 bindsym $mod+Shift+r reload
 bindsym $mod+Shift+e exit
 
-# Wallpaper + Native Wayland Shell (Quickshell default, or shoji-bar-4 via SWAYFX_SHELL=shoji)
+# Wallpaper + Native Wayland Shell (Quickshell default, m3e-qs via SWAYFX_SHELL=m3e-qs, or shoji-bar-4 via SWAYFX_SHELL=shoji)
 exec_always sh -c '[ -f "$HOME/.local/share/wallpapers/wallpaper.jpg" ] && pkill -x swaybg 2>/dev/null; [ -f "$HOME/.local/share/wallpapers/wallpaper.jpg" ] && swaybg -i "$HOME/.local/share/wallpapers/wallpaper.jpg" -m fill &'
-exec_always sh -c 'if [ "${SWAYFX_SHELL:-quickshell}" = "shoji" ]; then pkill -x shoji-bar-4 2>/dev/null || true; WGPU_BACKEND="${WGPU_BACKEND:-gl}" "$HOME/.local/bin/shoji-bar-4" >"${PREFIX:-/data/data/com.termux/files/usr}/tmp/shoji-bar-4.log" 2>&1 & else "$HOME/.config/quickshell/launch-wayland.sh"; fi'
+exec_always sh -c 'case "${SWAYFX_SHELL:-quickshell}" in shoji) pkill -x shoji-bar-4 2>/dev/null || true; WGPU_BACKEND="${WGPU_BACKEND:-gl}" "$HOME/.local/bin/shoji-bar-4" >"${PREFIX:-/data/data/com.termux/files/usr}/tmp/shoji-bar-4.log" 2>&1 & ;; m3e-qs) "$HOME/.local/bin/m3e-qs" --bar-only >"${PREFIX:-/data/data/com.termux/files/usr}/tmp/m3e-qs.log" 2>&1 & ;; *) "$HOME/.config/quickshell/launch-wayland.sh" ;; esac'

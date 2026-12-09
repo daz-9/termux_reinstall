@@ -38,7 +38,7 @@ Rectangle {
             text: btn.subText
             color: area.pressed ? Theme.colDark : Theme.colSubtext
             font.family: Theme.uiFont
-            font.pixelSize: 13
+            font.pixelSize: Theme.minFontSize
             font.bold: true
         }
     }

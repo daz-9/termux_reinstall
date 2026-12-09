@@ -227,7 +227,7 @@ Item {
                                         text: "· " + String(modelData.time || "")
                                         color: Theme.colSubtext
                                         font.family: Theme.uiFont
-                                        font.pixelSize: 15
+                                        font.pixelSize: Theme.minFontSize
                                     }
                                     Item { Layout.fillWidth: true }
                                     Rectangle {

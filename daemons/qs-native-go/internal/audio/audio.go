@@ -300,7 +300,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 			// Fast path: use ~51ms --getfine instead of ~92ms dumpsys audio when fine volume is unchanged.
 			if has && hasFine && lastFine >= 0 && s.rishPipe != nil {
 				qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-				fineOut, err := s.rishPipe.Exec(qctx, "cmd media_session volume --stream 3 --getfine")
+				fineOut, err := s.rishPipe.ExecBg(qctx, "cmd media_session volume --stream 3 --getfine")
 				cancel()
 				if err == nil {
 					if m := reFineOut.FindStringSubmatch(fineOut); len(m) == 2 {

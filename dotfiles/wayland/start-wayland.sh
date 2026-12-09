@@ -30,6 +30,7 @@ for arg in "$@"; do
     --touch-mode=*) TOUCH_MODE="${arg#--touch-mode=}" ;;
     --shoji)      SHELL_UI="shoji" ;;
     --quickshell) SHELL_UI="quickshell" ;;
+    --m3e-qs)     SHELL_UI="m3e-qs" ;;
     --shell=*)    SHELL_UI="${arg#--shell=}" ;;
     --renderer=*) USER_RENDERER="${arg#--renderer=}" ;;
     swayfx|sway) WM="$arg" ;;
@@ -38,7 +39,7 @@ for arg in "$@"; do
       exit 1
       ;;
     -h|--help)
-      echo "Usage: $(basename "$0") [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]"
+      echo "Usage: $(basename "$0") [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell|--m3e-qs] [--renderer=pixman|gles2|vulkan]"
       exit 0
       ;;
   esac
@@ -58,8 +59,8 @@ choose_touch_mode() {
   local -a values=("touch" "mouse")
   local idx=0 key="" seq="" i=0
 
-  tput civis 2>/dev/null || true
-  trap 'tput cnorm 2>/dev/null || true' RETURN
+  tput civis >&2 2>/dev/null || true
+  trap 'tput cnorm >&2 2>/dev/null || true' RETURN
 
   while true; do
     printf '\r\033[JTermux:GUI input mode (↑/↓ or j/k, Enter to confirm):\n' >&2

@@ -7,12 +7,14 @@ import (
 	"os/exec"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/termux-reinstall/qs-native-go/internal/cmdutil"
 	"github.com/termux-reinstall/qs-native-go/internal/rish"
 	"github.com/termux-reinstall/qs-native-go/internal/types"
 )
@@ -109,7 +111,7 @@ func (s *Service) listViaTermuxAPI(ctx context.Context) ([]types.NotificationIte
 		return nil, false
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	out, err := exec.CommandContext(cctx, bin).Output()
+	out, err := cmdutil.Output(cctx, bin)
 	cancel()
 	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
 		return nil, false
@@ -176,26 +178,36 @@ func (s *Service) listViaTermuxAPI(ctx context.Context) ([]types.NotificationIte
 	return outItems, true
 }
 
-func (s *Service) listViaRish(ctx context.Context) []types.NotificationItem {
-	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	out, err := s.rishPipe.Exec(cctx, "dumpsys notification --noredact")
-	cancel()
-	if err != nil {
-		return []types.NotificationItem{}
+func fmtWhenMs(ms int64, now time.Time) string {
+	if ms <= 0 {
+		return ""
 	}
+	dt := time.UnixMilli(ms).In(now.Location())
+	if dt.Year() == now.Year() && dt.Month() == now.Month() && dt.Day() == now.Day() {
+		return dt.Format("15:04")
+	}
+	return dt.Format("2 Jan 15:04")
+}
 
+func parseDumpsysNotifications(out string, now time.Time) []types.NotificationItem {
+	type sortableItem struct {
+		item   types.NotificationItem
+		whenMs int64
+	}
 	type sigKey struct{ pkg, title, body string }
 	seen := make(map[sigKey]struct{})
-	items := []types.NotificationItem{}
+	items := []sortableItem{}
 
 	var curPkg, curKey, curTitle, curBody string
+	var curWhenMs int64
+	var curGroupSummary bool
 	inRec := false
 	flush := func() {
 		if !inRec {
 			return
 		}
 		inRec = false
-		if curTitle == "" && curBody == "" {
+		if curGroupSummary || (curTitle == "" && curBody == "") {
 			return
 		}
 		sig := sigKey{curPkg, curTitle, curBody}
@@ -208,12 +220,16 @@ func (s *Service) listViaRish(ctx context.Context) []types.NotificationItem {
 		if title == "" {
 			title = lbl
 		}
-		items = append(items, types.NotificationItem{
-			Key:   curKey,
-			Pkg:   curPkg,
-			App:   lbl,
-			Title: title,
-			Body:  curBody,
+		items = append(items, sortableItem{
+			item: types.NotificationItem{
+				Key:   curKey,
+				Pkg:   curPkg,
+				App:   lbl,
+				Title: title,
+				Body:  curBody,
+				Time:  fmtWhenMs(curWhenMs, now),
+			},
+			whenMs: curWhenMs,
 		})
 	}
 
@@ -221,6 +237,8 @@ func (s *Service) listViaRish(ctx context.Context) []types.NotificationItem {
 		if strings.Contains(line, "NotificationRecord(") {
 			flush()
 			curPkg, curKey, curTitle, curBody = "", "", "", ""
+			curWhenMs = 0
+			curGroupSummary = strings.Contains(line, "GROUP_SUMMARY")
 			if m := reNotifPkg.FindStringSubmatch(line); len(m) == 2 {
 				curPkg = m[1]
 			}
@@ -234,24 +252,69 @@ func (s *Service) listViaRish(ctx context.Context) []types.NotificationItem {
 			continue
 		}
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "android.title=") {
+		if curWhenMs == 0 && strings.HasPrefix(trimmed, "when=") {
+			val := strings.TrimPrefix(trimmed, "when=")
+			if slash := strings.IndexByte(val, '/'); slash >= 0 {
+				val = val[:slash]
+			}
+			if ms, err := strconv.ParseInt(strings.TrimSpace(val), 10, 64); err == nil && ms > 0 {
+				curWhenMs = ms
+			}
+		} else if curTitle == "" && strings.HasPrefix(trimmed, "android.title=") {
 			if m := reParenVal.FindStringSubmatch(trimmed); len(m) == 2 && m[1] != "null" {
 				curTitle = m[1]
 			}
-		} else if strings.HasPrefix(trimmed, "android.text=") {
+		} else if curBody == "" && strings.HasPrefix(trimmed, "android.text=") {
 			if m := reParenVal.FindStringSubmatch(trimmed); len(m) == 2 && m[1] != "null" {
 				curBody = m[1]
 			}
 		}
 	}
 	flush()
+
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].whenMs > items[j].whenMs
+	})
 	if len(items) > 25 {
 		items = items[:25]
 	}
-	return items
+	outItems := make([]types.NotificationItem, len(items))
+	for i := range items {
+		outItems[i] = items[i].item
+	}
+	return outItems
 }
 
-func (s *Service) queryList(ctx context.Context) types.NotificationsPayload {
+func (s *Service) listViaRish(ctx context.Context, bg bool) ([]types.NotificationItem, bool) {
+	if s.rishPipe == nil {
+		return nil, false
+	}
+	cmd := "/system/bin/dumpsys notification --noredact | grep -E 'NotificationRecord\\(|when=|android\\.title=|android\\.text='"
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	var (
+		out string
+		err error
+	)
+	if bg {
+		out, err = s.rishPipe.ExecBg(cctx, cmd)
+	} else {
+		out, err = s.rishPipe.Exec(cctx, cmd)
+	}
+	cancel()
+	if err != nil {
+		return nil, false
+	}
+	return parseDumpsysNotifications(out, time.Now()), true
+}
+
+func (s *Service) queryList(ctx context.Context, bg bool) types.NotificationsPayload {
+	if items, ok := s.listViaRish(ctx, bg); ok {
+		return types.NotificationsPayload{
+			OK:            true,
+			Notifications: items,
+			Source:        "rish",
+		}
+	}
 	if items, ok := s.listViaTermuxAPI(ctx); ok {
 		return types.NotificationsPayload{
 			OK:            true,
@@ -261,8 +324,8 @@ func (s *Service) queryList(ctx context.Context) types.NotificationsPayload {
 	}
 	return types.NotificationsPayload{
 		OK:            true,
-		Notifications: s.listViaRish(ctx),
-		Source:        "rish",
+		Notifications: []types.NotificationItem{},
+		Source:        "none",
 	}
 }
 
@@ -276,7 +339,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			pl := s.queryList(ctx)
+			pl := s.queryList(ctx, true)
 			b, err := json.Marshal(pl)
 			if err != nil {
 				continue
@@ -292,7 +355,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 
 // List is exposed as org.termux.QsNative.Notifications.List.
 func (s *Service) List() (string, *dbus.Error) {
-	pl := s.queryList(context.Background())
+	pl := s.queryList(context.Background(), false)
 	b, err := json.Marshal(pl)
 	if err != nil {
 		return "", dbus.MakeFailedError(err)

@@ -418,9 +418,9 @@ Item {
                                     Rectangle {
                                         visible: qsRoot.hub.bluetoothConnectedCount > 0
                                         anchors.verticalCenter: parent.verticalCenter
-                                        implicitWidth: btCountLbl.implicitWidth + 14
-                                        height: 24
-                                        radius: 12
+                                        implicitWidth: btCountLbl.implicitWidth + 16
+                                        height: 26
+                                        radius: 13
                                         color: btHeroArea.pressed ? Qt.rgba(0, 0, 0, 0.18) : Theme.colPopupBase
                                         border.color: btHeroArea.pressed ? Theme.colDark : Theme.colTeal
                                         border.width: 1
@@ -430,7 +430,7 @@ Item {
                                             text: String(qsRoot.hub.bluetoothConnectedCount)
                                             color: btHeroArea.pressed ? Theme.colDark : Theme.colTeal
                                             font.family: Theme.uiFont
-                                            font.pixelSize: 13
+                                            font.pixelSize: Theme.minFontSize
                                             font.bold: true
                                         }
                                     }
@@ -560,7 +560,7 @@ Item {
                                                 : "No active links")
                                         color: qsRoot.hub.bluetoothConnected ? Theme.colTeal : Theme.colSubtext
                                         font.family: Theme.uiFont
-                                        font.pixelSize: 13
+                                        font.pixelSize: Theme.minFontSize
                                         font.bold: true
                                     }
                                 }
@@ -806,7 +806,7 @@ Item {
                                                 text: qsRoot.formatDeviceMeta(connDevCard.modelData)
                                                 color: connDevArea.pressed ? Theme.colDark : Theme.colSubtext
                                                 font.family: Theme.uiFont
-                                                font.pixelSize: 14
+                                                font.pixelSize: Theme.minFontSize
                                             }
                                         }
 
@@ -835,7 +835,7 @@ Item {
                                                     text: connDevCard.batVal + "%"
                                                     color: connDevArea.pressed ? Theme.colDark : qsRoot.btBatteryColor(connDevCard.batVal)
                                                     font.family: Theme.uiFont
-                                                    font.pixelSize: 14
+                                                    font.pixelSize: Theme.minFontSize
                                                     font.bold: true
                                                 }
                                             }
@@ -855,7 +855,7 @@ Item {
                                                 text: connDevCard.isActiveAudio ? "ACTIVE" : "CONNECTED"
                                                 color: connDevArea.pressed ? Theme.colDark : (connDevCard.isActiveAudio ? Theme.colTeal : Theme.colBlue)
                                                 font.family: Theme.uiFont
-                                                font.pixelSize: 12
+                                                font.pixelSize: Theme.minFontSize
                                                 font.bold: true
                                             }
                                         }
@@ -880,7 +880,7 @@ Item {
                                 text: "PAIRED"
                                 color: Theme.colSubtext
                                 font.family: Theme.uiFont
-                                font.pixelSize: 12
+                                font.pixelSize: Theme.minFontSize
                                 font.bold: true
                                 Layout.leftMargin: 4
                             }
@@ -891,7 +891,7 @@ Item {
                                     id: pairedDevCard
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    implicitHeight: 68
+                                    implicitHeight: 70
                                     radius: 16
                                     color: pairedDevArea.pressed ? Theme.colBlue : Theme.colPopupBase
                                     border.color: pairedDevArea.pressed ? Theme.colBlue : Theme.colSurface1
@@ -940,7 +940,7 @@ Item {
                                                 text: qsRoot.formatDeviceMeta(pairedDevCard.modelData)
                                                 color: pairedDevArea.pressed ? Theme.colDark : Theme.colSubtext
                                                 font.family: Theme.uiFont
-                                                font.pixelSize: 13
+                                                font.pixelSize: Theme.minFontSize
                                             }
                                         }
 
@@ -948,7 +948,7 @@ Item {
                                             text: "Paired"
                                             color: pairedDevArea.pressed ? Theme.colDark : Theme.colSubtext
                                             font.family: Theme.uiFont
-                                            font.pixelSize: 13
+                                            font.pixelSize: Theme.minFontSize
                                             font.bold: true
                                         }
                                     }
@@ -1446,7 +1446,7 @@ Item {
                                         text: qsRoot.hub.mediaApp.toUpperCase() + (qsRoot.hub.mediaState.length > 0 ? (" · " + qsRoot.hub.mediaState) : "")
                                         color: qsRoot.hub.mediaPlatformColor(qsRoot.hub.mediaPackage, qsRoot.hub.mediaApp)
                                         font.family: Theme.uiFont
-                                        font.pixelSize: 14
+                                        font.pixelSize: Theme.minFontSize
                                         font.bold: true
                                     }
 
@@ -1455,7 +1455,7 @@ Item {
                                         text: qsRoot.hub.mediaPosText
                                         color: Theme.colSubtext
                                         font.family: Theme.uiFont
-                                        font.pixelSize: 14
+                                        font.pixelSize: Theme.minFontSize
                                         font.bold: true
                                     }
                                 }

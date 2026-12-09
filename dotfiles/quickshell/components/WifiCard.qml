@@ -199,7 +199,7 @@ Rectangle {
                             text: modelData.lbl
                             color: Theme.colSubtext
                             font.family: Theme.uiFont
-                            font.pixelSize: 14
+                            font.pixelSize: Theme.minFontSize
                         }
                         Text {
                             width: parent.width

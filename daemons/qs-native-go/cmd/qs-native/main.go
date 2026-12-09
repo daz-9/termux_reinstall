@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -71,9 +73,43 @@ func run(args []string) int {
 	return 0
 }
 
+func initAndroidLocalTZ() {
+	if os.Getenv("TZ") != "" || time.Local.String() != "UTC" {
+		return
+	}
+	out, err := exec.Command("date", "+%z").Output()
+	if err != nil {
+		return
+	}
+	s := strings.TrimSpace(string(out))
+	if len(s) != 5 || (s[0] != '+' && s[0] != '-') {
+		return
+	}
+	hh, err1 := strconv.Atoi(s[1:3])
+	mm, err2 := strconv.Atoi(s[3:5])
+	if err1 != nil || err2 != nil {
+		return
+	}
+	off := (hh*60 + mm) * 60
+	if s[0] == '-' {
+		off = -off
+	}
+	name := s
+	if prop, err := exec.Command("getprop", "persist.sys.timezone").Output(); err == nil {
+		if tz := strings.TrimSpace(string(prop)); tz != "" {
+			name = tz
+		}
+	}
+	time.Local = time.FixedZone(name, off)
+}
+
 func runDaemon(ctx context.Context, dbusAddr string) error {
-	sysSvc := sysdiag.New()
+	initAndroidLocalTZ()
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(24 << 20)
+	}
 	rishSvc := rish.New()
+	sysSvc := sysdiag.New(rishSvc.Pipe())
 	androidSvc := androidstatus.New(rishSvc.Pipe())
 	wifiSvc := wifi.New(rishSvc.Pipe())
 	notifSvc := notifications.New(rishSvc.Pipe())
@@ -514,6 +550,7 @@ func runStreamAll(ctx context.Context, c *bus.Client) error {
 		{"audio", bus.IfaceAudio, "Status"},
 		{"media", bus.IfaceRish, "MediaStatus"},
 		{"bluetooth", bus.IfaceBluetooth, "Status"},
+		{"brightness", bus.IfaceBrightness, "Status"},
 	}
 	for _, sp := range snaps {
 		if out, err := c.CallString(ctx, sp.iface, sp.method); err == nil && out != "" {
@@ -544,6 +581,10 @@ func runStreamAll(ctx context.Context, c *bus.Client) error {
 			emitStreamLine("media", s)
 		case bus.IfaceBluetooth + ".BluetoothUpdated":
 			emitStreamLine("bluetooth", s)
+		case bus.IfaceNotifications + ".NotificationsUpdated":
+			emitStreamLine("notifications", s)
+		case bus.IfaceBrightness + ".BrightnessUpdated":
+			emitStreamLine("brightness", s)
 		}
 	})
 }

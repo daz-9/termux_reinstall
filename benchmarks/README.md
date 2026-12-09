@@ -29,6 +29,11 @@ Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayla
    - Runs capability/symbol sanity checks (`android-egl` symlinks, `libwlroots`/`libscenefx` AHB symbols, `android_egl_probe.c`, `swayfx -d` native EGL boot), startup latency, `foot` 2D scroll, `es2gears_wayland`, and Quickshell `WidgetHub` panel animation FPS.
    - Output JSON: `$TMPDIR/native_egl_bench_results.json`
 
+6. **`profile_vulkan_wayland.py`**
+   - Diagnostic Vulkan / Wayland / Quickshell suite built around `sway-vulkan` (`--x11`, `--tgui`, or `--headless`).
+   - Runs preflight checks (`sway-vulkan`, PanVK ICD, `vulkaninfo` `VK_KHR_wayland_surface`), compares Quickshell RHI backends (`software`, `vulkan`, `vulkan` + `QSG_RENDER_LOOP=basic`) plus optional `swayfx` GLES2 baseline (`--include-baseline`), and measures `WidgetHub` and/or `QuickSettings` drawer FPS, avg/p50/p95/max frame times, jank counts (`>20ms`, `>33.3ms`), CPU%, RSS, and optional `foot` 2D scroll (`--with-foot`).
+   - Output JSON: `$TMPDIR/vulkan_wayland_bench_results.json`
+
 ## Usage
 
 ```bash
@@ -38,4 +43,6 @@ python3 ~/termux_reinstall/benchmarks/profile_quickshell_panel.py
 python3 ~/termux_reinstall/benchmarks/profile_realistic.py
 python3 ~/termux_reinstall/benchmarks/profile_native_egl.py          # headless comparison
 python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui   # live zero-copy Termux:GUI
+python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py      # sway-vulkan on :9
+python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py --tgui --drawer both --rhi-info
 ```

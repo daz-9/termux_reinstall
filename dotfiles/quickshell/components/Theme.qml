@@ -16,4 +16,5 @@ QtObject {
     readonly property color colRed: "#f38ba8"
     readonly property color colDark: "#1e1e2e"
     readonly property string uiFont: "JetBrainsMono Nerd Font"
+    readonly property int minFontSize: 14
 }

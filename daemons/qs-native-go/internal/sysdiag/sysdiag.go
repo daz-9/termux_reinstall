@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,20 +19,23 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/termux-reinstall/qs-native-go/internal/cmdutil"
 	"github.com/termux-reinstall/qs-native-go/internal/procstats"
+	"github.com/termux-reinstall/qs-native-go/internal/rish"
 	"github.com/termux-reinstall/qs-native-go/internal/types"
 )
 
 // Service implements org.termux.QsNative.System on the singular D-Bus socket.
 type Service struct {
-	mu      sync.RWMutex
-	latest  types.SysDiagPayload
-	hasData bool
+	rishPipe *rish.Pipe
+	mu       sync.RWMutex
+	latest   types.SysDiagPayload
+	hasData  bool
 }
 
 // New returns a System service.
-func New() *Service {
-	return &Service{}
+func New(rishPipe *rish.Pipe) *Service {
+	return &Service{rishPipe: rishPipe}
 }
 
 type rootSample struct {
@@ -243,7 +247,7 @@ func readBattery(ctx context.Context) (pct int, status string, tempC *float64, w
 
 	if bin, err := exec.LookPath("termux-battery-status"); err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		out, err := exec.CommandContext(cctx, bin).Output()
+		out, err := cmdutil.Output(cctx, bin)
 		cancel()
 		if err == nil {
 			var parsed struct {
@@ -300,13 +304,172 @@ func readBattery(ctx context.Context) (pct int, status string, tempC *float64, w
 	return pct, status, nil, ""
 }
 
-func readWifiQuick(ctx context.Context) (ok bool, rate, rssi int, ip string) {
+var (
+	reWifiIP    = regexp.MustCompile(`IP:\s*/?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)`)
+	reWifiState = regexp.MustCompile(`Supplicant state:\s*([A-Z_]+)`)
+	reWifiRSSI  = regexp.MustCompile(`RSSI:\s*(-?\d+)`)
+	reWifiRate  = regexp.MustCompile(`Link speed:\s*(\d+)\s*Mbps`)
+)
+
+func parseDumpsysBattery(raw string) (pct int, status string, tempC *float64, watts string, ok bool) {
+	pct = -1
+	status = "UNKNOWN"
+	var level, scale int
+	var hasLevel, hasScale bool
+	var voltageMV, currentUA float64
+	var hasVolt, hasCurr bool
+
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		k, v, found := strings.Cut(trimmed, ":")
+		if !found {
+			continue
+		}
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = strings.TrimSpace(v)
+		switch k {
+		case "level":
+			if n, err := strconv.Atoi(v); err == nil {
+				level = n
+				hasLevel = true
+			}
+		case "scale":
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				scale = n
+				hasScale = true
+			}
+		case "status":
+			switch v {
+			case "2":
+				status = "CHARGING"
+			case "3":
+				status = "DISCHARGING"
+			case "4":
+				status = "NOT_CHARGING"
+			case "5":
+				status = "FULL"
+			default:
+				status = "UNKNOWN"
+			}
+		case "temperature":
+			if n, err := strconv.Atoi(v); err == nil {
+				t := math.Round(float64(n)) / 10.0
+				tempC = &t
+			}
+		case "voltage":
+			if n, err := strconv.ParseFloat(v, 64); err == nil && n > 0 {
+				voltageMV = n
+				hasVolt = true
+			}
+		case "current now":
+			if n, err := strconv.ParseFloat(v, 64); err == nil {
+				currentUA = n
+				hasCurr = true
+			}
+		}
+	}
+	if !hasLevel {
+		return -1, "UNKNOWN", nil, "", false
+	}
+	if hasScale && scale != 100 {
+		pct = int(math.Round(float64(level) * 100.0 / float64(scale)))
+	} else {
+		pct = level
+	}
+	if hasVolt && hasCurr {
+		w := (voltageMV / 1000.0) * (currentUA / 1_000_000.0)
+		if math.Abs(w) >= 0.1 {
+			watts = fmt.Sprintf("%+.1fW", w)
+		}
+	}
+	return pct, status, tempC, watts, true
+}
+
+func parseCmdWifiStatusQuick(raw string) (ok bool, rate, rssi int, ip string, parsed bool) {
+	if !strings.Contains(raw, "Wifi is ") {
+		return false, 0, 0, "", false
+	}
+	if strings.Contains(raw, "Wifi is disabled") || strings.Contains(raw, "Wifi is not connected") {
+		return false, 0, 0, "", true
+	}
+	infoLine := ""
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "WifiInfo:") {
+			infoLine = trimmed
+			break
+		}
+	}
+	if infoLine == "" {
+		return false, 0, 0, "", true
+	}
+	var state string
+	if m := reWifiState.FindStringSubmatch(infoLine); len(m) == 2 {
+		state = m[1]
+	}
+	if m := reWifiIP.FindStringSubmatch(infoLine); len(m) == 2 {
+		ip = m[1]
+	}
+	if m := reWifiRSSI.FindStringSubmatch(infoLine); len(m) == 2 {
+		rssi, _ = strconv.Atoi(m[1])
+	}
+	if m := reWifiRate.FindStringSubmatch(infoLine); len(m) == 2 {
+		rate, _ = strconv.Atoi(m[1])
+	}
+	ok = strings.EqualFold(state, "COMPLETED") && ip != ""
+	return ok, rate, rssi, ip, true
+}
+
+func readBatteryViaRish(ctx context.Context, pipe *rish.Pipe) (int, string, *float64, string, bool) {
+	if pipe == nil {
+		return -1, "UNKNOWN", nil, "", false
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	raw, err := pipe.Exec(cctx, "/system/bin/dumpsys battery | head -n 35")
+	cancel()
+	if err != nil {
+		return -1, "UNKNOWN", nil, "", false
+	}
+	return parseDumpsysBattery(raw)
+}
+
+func readSlowViaRish(ctx context.Context, pipe *rish.Pipe) (batOK bool, batPct int, batStatus string, tempC *float64, watts string, wifiParsed bool, wifiOK bool, wifiRate, wifiRSSI int, wifiIP string) {
+	batPct = -1
+	batStatus = "UNKNOWN"
+	if pipe == nil {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	raw, err := pipe.ExecBg(cctx, "/system/bin/dumpsys battery | head -n 35; echo __QS_WIFI__; cmd wifi status")
+	cancel()
+	if err != nil {
+		return
+	}
+	batPart, wifiPart, hasSep := strings.Cut(raw, "__QS_WIFI__")
+	batPct, batStatus, tempC, watts, batOK = parseDumpsysBattery(batPart)
+	if hasSep {
+		wifiOK, wifiRate, wifiRSSI, wifiIP, wifiParsed = parseCmdWifiStatusQuick(wifiPart)
+	}
+	return
+}
+
+func readWifiQuick(ctx context.Context, pipe *rish.Pipe) (ok bool, rate, rssi int, ip string) {
+	if pipe != nil {
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		raw, err := pipe.ExecBg(cctx, "cmd wifi status")
+		cancel()
+		if err == nil {
+			if wOK, wRate, wRSSI, wIP, parsed := parseCmdWifiStatusQuick(raw); parsed {
+				return wOK, wRate, wRSSI, wIP
+			}
+		}
+	}
 	bin, err := exec.LookPath("termux-wifi-connectioninfo")
 	if err != nil {
 		return false, 0, 0, ""
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	out, err := exec.CommandContext(cctx, bin).Output()
+	out, err := cmdutil.Output(cctx, bin)
 	cancel()
 	if err != nil {
 		return false, 0, 0, ""
@@ -342,13 +505,28 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 	watts := ""
 	gpuPct := -1
 
+	var wifiOK bool
+	var wifiRate, wifiRSSI int
+	var wifiIP string
+
 	if !useRoot {
-		batPct, batStatus, tempC, watts = readBattery(ctx)
+		batOK, bp, bs, tc, w, wParsed, wOK, wRate, wRSSI, wIP := readSlowViaRish(ctx, s.rishPipe)
+		if batOK {
+			batPct, batStatus, tempC, watts = bp, bs, tc, w
+		} else {
+			batPct, batStatus, tempC, watts = readBattery(ctx)
+		}
 		if tempC == nil {
 			tempC = readMaxTempC()
 		}
+		if wParsed {
+			wifiOK, wifiRate, wifiRSSI, wifiIP = wOK, wRate, wRSSI, wIP
+		} else {
+			wifiOK, wifiRate, wifiRSSI, wifiIP = readWifiQuick(ctx, nil)
+		}
+	} else {
+		wifiOK, wifiRate, wifiRSSI, wifiIP = readWifiQuick(ctx, s.rishPipe)
 	}
-	wifiOK, wifiRate, wifiRSSI, wifiIP := readWifiQuick(ctx)
 	lastSlow := time.Now()
 
 	tick := time.NewTicker(2 * time.Second)
@@ -393,15 +571,24 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 				gpuPct = -1
 
 				if now.Sub(lastSlow) >= 12*time.Second {
-					batPct, batStatus, tempC, watts = readBattery(ctx)
+					batOK, bp, bs, tc, w, wParsed, wOK, wRate, wRSSI, wIP := readSlowViaRish(ctx, s.rishPipe)
+					if batOK {
+						batPct, batStatus, tempC, watts = bp, bs, tc, w
+					} else {
+						batPct, batStatus, tempC, watts = readBattery(ctx)
+					}
 					if tempC == nil {
 						tempC = readMaxTempC()
 					}
+					if wParsed {
+						wifiOK, wifiRate, wifiRSSI, wifiIP = wOK, wRate, wRSSI, wIP
+					} else {
+						wifiOK, wifiRate, wifiRSSI, wifiIP = readWifiQuick(ctx, nil)
+					}
+					lastSlow = now
 				}
-			}
-
-			if now.Sub(lastSlow) >= 12*time.Second {
-				wifiOK, wifiRate, wifiRSSI, wifiIP = readWifiQuick(ctx)
+			} else if now.Sub(lastSlow) >= 12*time.Second {
+				wifiOK, wifiRate, wifiRSSI, wifiIP = readWifiQuick(ctx, s.rishPipe)
 				lastSlow = now
 			}
 
@@ -455,7 +642,10 @@ func (s *Service) SysDiagSnapshot() (string, *dbus.Error) {
 
 	if !has {
 		mem, _ := procstats.ReadMemInfo()
-		batPct, batStatus, tempC, watts := readBattery(context.Background())
+		batPct, batStatus, tempC, watts, batOK := readBatteryViaRish(context.Background(), s.rishPipe)
+		if !batOK {
+			batPct, batStatus, tempC, watts = readBattery(context.Background())
+		}
 		if tempC == nil {
 			tempC = readMaxTempC()
 		}

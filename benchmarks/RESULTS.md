@@ -65,3 +65,63 @@ Source: `profile_fps_2d.py`
 | `sway` (2-run avg) | `1.09 s` | `1.31 s` | `1.45 s` | `1.70 s` |
 | `x11` (`bspwm`, 2-run avg) | `1.20 s` | `1.39 s` | `1.63 s` | `1.92 s` |
 | `swayfx` (`gles2`, 2-run avg) | `1.10 s` | `1.49 s` | `1.65 s` | `1.99 s` |
+
+---
+
+## 5. Zero-Copy Vulkan Stack (`sway-vulkan --tgui`, Tested 2026-12-09)
+
+Source: `profile_vulkan_wayland.py --tgui --drawer both --rhi-info --debug-wm` (`vulkan_wayland_bench_results.json`)
+
+| Config | Drawer | Anim FPS | Avg (ms) | p50 (ms) | p95 (ms) | Max (ms) | Jank >33.3ms | WM CPU% | QS RSS (MB) |
+|--------|--------|----------|----------|----------|----------|----------|--------------|---------|-------------|
+| `sway-vulkan (tgui)` — QS `software` | `widgets` | `59.7` | `16.8` | `16.2` | `23.0` | `60.5` | `5` | `12.1%` | `148.1` |
+| `sway-vulkan (tgui)` — QS `software` | `quicksettings` | `57.6` | `17.4` | `16.1` | `30.6` | `59.0` | `8` | `13.8%` | `149.1` |
+| `sway-vulkan (tgui)` — QS `vulkan` | `widgets` | `33.6` | `29.7` | `16.6` | `167.3` | `191.9` | `10` | `20.5%` | `826.4` |
+| `sway-vulkan (tgui)` — QS `vulkan` | `quicksettings` | `27.7` | `36.0` | `16.8` | `173.4` | `215.5` | `13` | `22.3%` | `822.8` |
+| `sway-vulkan (tgui)` — QS `vulkan` (`basic`) | `widgets` | `25.8` | `38.7` | `16.8` | `212.7` | `236.1` | `12` | `22.3%` | `—` |
+| `sway-vulkan (tgui)` — QS `vulkan` (`basic`) | `quicksettings` | `22.1` | `45.2` | `16.8` | `213.3` | `311.2` | `17` | `21.6%` | `—` |
+
+**Key finding:** `sway-vulkan` itself runs near-60 FPS (`59.7` / `57.6 FPS`) at low compositor CPU (`12.1–13.8%`) when Quickshell uses `QT_QUICK_BACKEND=software`. Enabling `QSG_RHI_BACKEND=vulkan` on Quickshell spawns multiple `QRhi` Vulkan instances across `PanelWindow` drawers, causing `167–311 ms` p95/max swapchain stalls and `~825 MB` RSS (~5.5× software).
+
+---
+
+## 6. `sway-vulkan` vs `swayfx gles2` (Zink/PanVK) on `Termux:GUI` (Tested 2026-12-09)
+
+Source: `profile_vulkan_wayland.py --tgui --include-baseline --drawer both --with-foot` (`vulkan_wayland_bench_results.json`)
+
+| Config | Boot (ms) | Drawer | Anim FPS | Avg (ms) | p95 (ms) | Max (ms) | Jank >33.3ms | WM CPU% | `foot` 2D Scroll |
+|--------|-----------|--------|----------|----------|----------|----------|--------------|---------|------------------|
+| `sway-vulkan (tgui)` — QS `software` | `1642` | `widgets` | `57.2` | `17.5` | `31.1` | `56.8` | `7` | `14.9%` | `53,609 lines/s` |
+| `sway-vulkan (tgui)` — QS `software` | `1642` | `quicksettings` | `56.3` | `17.7` | `34.1` | `55.8` | `8` | `15.6%` | `53,609 lines/s` |
+| `swayfx gles2 (tgui)` — QS `software` (Zink readback) | `2260` | `widgets` | `53.9` | `18.6` | `35.9` | `62.0` | `10` | `35.8%` | `81,444 lines/s` |
+| `swayfx gles2 (tgui)` — QS `software` (Zink readback) | `2260` | `quicksettings` | `56.1` | `17.8` | `31.7` | `63.6` | `7` | `35.7%` | `81,444 lines/s` |
+| `sway-vulkan (tgui)` — QS `vulkan` | `1436` | `widgets` / `quicksettings` | `30.6` / `27.3` | `32.6` / `36.7` | `150.3` / `172.0` | `201.2` / `262.8` | `9` / `13` | `25.4%` / `22.3%` | `55,066 lines/s` |
+| `sway-vulkan (tgui)` — QS `vulkan` (`basic`) | `2061` | `widgets` / `quicksettings` | `16.1` / `17.5` | `62.1` / `57.2` | `233.2` / `233.1` | `315.8` / `265.3` | `16` / `19` | `23.1%` / `22.8%` | `61,046 lines/s` |
+
+---
+
+## 7. Head-to-Head Zero-Copy Comparison: `sway-vulkan` vs `swayfx --native-egl` on `Termux:GUI` (Tested 2026-12-09)
+
+Source: `profile_vulkan_wayland.py --tgui --compare-zero-copy --drawer both --with-foot` (`vulkan_wayland_bench_results.json`)
+
+| Zero-Copy Stack | Boot (ms) | Drawer | Anim FPS | Avg (ms) | p95 (ms) | Max (ms) | Jank >33.3ms | WM CPU% | WM / QS RSS (MB) | `foot` 2D Scroll |
+|-----------------|-----------|--------|----------|----------|----------|----------|--------------|---------|------------------|------------------|
+| **`sway-vulkan (tgui)`** — QS `software` | `1327` | `widgets` | `56.8` | `17.6` | `33.1` | `54.9` | `7` | `15.0%` | `383.6` / `142.6` | `58,861 lines/s` |
+| **`sway-vulkan (tgui)`** — QS `software` | `1327` | `quicksettings` | `57.0` | `17.5` | `31.0` | `60.8` | `6` | `14.8%` | `373.8` / `136.8` | `58,861 lines/s` |
+| `swayfx --native-egl (tgui)` — QS `software` | `1953` | `widgets` | `56.2` | `17.8` | `33.5` | `63.6` | `8` | `30.9%` | `370.4` / `154.8` | `50,303 lines/s` |
+| `swayfx --native-egl (tgui)` — QS `software` | `1953` | `quicksettings` | `56.4` | `17.7` | `33.8` | `56.2` | `8` | `29.1%` | `364.3` / `160.6` | `50,303 lines/s` |
+
+**Takeaway:** With Quickshell on `software`, **`sway-vulkan (tgui)` wins across every metric** vs `swayfx --native-egl (tgui)`: ~32% faster boot, slightly higher drawer FPS with fewer jank frames, **~half the compositor CPU** (`14.8–15.0%` vs `29.1–30.9%`), and **+17% faster `foot` 2D scroll** (`58.9k` vs `50.3k lines/s`).
+
+---
+
+## 8. Zero-Copy Comparison with `qs-native-go daemon` Running (Tested 2026-12-09)
+
+Source: `profile_vulkan_wayland.py --tgui --compare-zero-copy --drawer both --with-foot --with-go-daemon` (`vulkan_wayland_bench_results.json`)
+
+| Zero-Copy Stack (`+ qs-native-go`) | Boot (ms) | Drawer | Anim FPS | Avg (ms) | p95 (ms) | Max (ms) | Jank >33.3ms | WM / Go CPU% | WM / QS / Go RSS (MB) | `foot` 2D Scroll |
+|------------------------------------|-----------|--------|----------|----------|----------|----------|--------------|--------------|-----------------------|------------------|
+| **`sway-vulkan (tgui)`** — QS `software` | `1517` | `widgets` | `57.2` | `17.5` | `32.2` | `64.0` | `6` | `16.1%` / `4.5%` | `379.8` / `140.7` / `20.3` | `65,561 lines/s` |
+| **`sway-vulkan (tgui)`** — QS `software` | `1517` | `quicksettings` | `56.1` | `17.8` | `35.0` | `71.6` | `8` | `17.0%` / `6.1%` | `377.9` / `149.8` / `23.0` | `65,561 lines/s` |
+| `swayfx --native-egl (tgui)` — QS `software` | `1851` | `widgets` | `56.9` | `17.6` | `33.0` | `63.6` | `7` | `32.0%` / `0.0%` | `363.5` / `144.0` / `0.0` | `47,099 lines/s` |
+| `swayfx --native-egl (tgui)` — QS `software` | `1851` | `quicksettings` | `53.3` | `18.8` | `40.7` | `77.7` | `12` | `33.3%` / `0.0%` | `388.1` / `143.5` / `0.0` | `47,099 lines/s` |

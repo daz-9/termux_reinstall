@@ -22,10 +22,18 @@ import (
 	"github.com/termux-reinstall/qs-native-go/internal/types"
 )
 
+type pipeWaiter struct {
+	ch   chan struct{}
+	high bool
+}
+
 // Pipe represents the single persistent Shizuku `rish` (/system/bin/app_process)
 // child process shared across the entire daemon.
 type Pipe struct {
 	mu      sync.Mutex
+	busy    bool
+	highQ   []*pipeWaiter
+	lowQ    []*pipeWaiter
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
 	lines   chan string
@@ -173,10 +181,99 @@ func (p *Pipe) ensureStartedLocked() error {
 	return nil
 }
 
-// Exec runs a shell command through the persistent rish pipe with a timeout.
-func (p *Pipe) Exec(ctx context.Context, cmdStr string) (string, error) {
+func (p *Pipe) acquire(ctx context.Context, high bool) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	if !p.busy {
+		p.busy = true
+		p.mu.Unlock()
+		return nil
+	}
+	w := &pipeWaiter{ch: make(chan struct{}), high: high}
+	if high {
+		p.highQ = append(p.highQ, w)
+	} else {
+		p.lowQ = append(p.lowQ, w)
+	}
+	p.mu.Unlock()
+
+	select {
+	case <-w.ch:
+		return nil
+	case <-ctx.Done():
+		p.mu.Lock()
+		select {
+		case <-w.ch:
+			// Ownership was transferred to us while racing with cancellation.
+			p.releaseLocked()
+			p.mu.Unlock()
+			return ctx.Err()
+		default:
+		}
+		if high {
+			p.highQ = removeWaiter(p.highQ, w)
+		} else {
+			p.lowQ = removeWaiter(p.lowQ, w)
+		}
+		p.mu.Unlock()
+		return ctx.Err()
+	}
+}
+
+func (p *Pipe) release() {
+	p.mu.Lock()
+	p.releaseLocked()
+	p.mu.Unlock()
+}
+
+func (p *Pipe) releaseLocked() {
+	if len(p.highQ) > 0 {
+		w := p.highQ[0]
+		p.highQ = p.highQ[1:]
+		close(w.ch)
+		return
+	}
+	if len(p.lowQ) > 0 {
+		w := p.lowQ[0]
+		p.lowQ = p.lowQ[1:]
+		close(w.ch)
+		return
+	}
+	p.busy = false
+}
+
+func removeWaiter(q []*pipeWaiter, target *pipeWaiter) []*pipeWaiter {
+	for i, w := range q {
+		if w == target {
+			return append(q[:i], q[i+1:]...)
+		}
+	}
+	return q
+}
+
+// Close terminates the underlying persistent rish child process.
+func (p *Pipe) Close() {
+	_ = p.acquire(context.Background(), true)
+	p.resetLocked()
+	p.release()
+}
+
+// Exec runs a high-priority (interactive) shell command through the persistent
+// rish pipe, preempting queued background polls.
+func (p *Pipe) Exec(ctx context.Context, cmdStr string) (string, error) {
+	return p.execWithPriority(ctx, cmdStr, true)
+}
+
+// ExecBg runs a low-priority (background polling) shell command through the
+// persistent rish pipe so interactive user actions are never starved.
+func (p *Pipe) ExecBg(ctx context.Context, cmdStr string) (string, error) {
+	return p.execWithPriority(ctx, cmdStr, false)
+}
+
+func (p *Pipe) execWithPriority(ctx context.Context, cmdStr string, high bool) (string, error) {
+	if err := p.acquire(ctx, high); err != nil {
+		return "", err
+	}
+	defer p.release()
 
 	if err := p.ensureStartedLocked(); err != nil {
 		return "", err
@@ -222,6 +319,12 @@ func (s *Service) execQuick(cmdStr string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	return s.pipe.Exec(ctx, cmdStr)
+}
+
+func (s *Service) execQuickBg(cmdStr string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	return s.pipe.ExecBg(ctx, cmdStr)
 }
 
 type mediaSession struct {
@@ -528,8 +631,16 @@ func shizukuOffMediaPayload() types.MediaPayload {
 	}
 }
 
-func (s *Service) queryMediaPayload() types.MediaPayload {
-	raw, err := s.execQuick("echo UPTIME:$(cat /proc/uptime 2>/dev/null); dumpsys media_session 2>/dev/null")
+func (s *Service) queryMediaPayload(bg bool) types.MediaPayload {
+	var (
+		raw string
+		err error
+	)
+	if bg {
+		raw, err = s.execQuickBg("echo UPTIME:$(cat /proc/uptime 2>/dev/null); dumpsys media_session 2>/dev/null")
+	} else {
+		raw, err = s.execQuick("echo UPTIME:$(cat /proc/uptime 2>/dev/null); dumpsys media_session 2>/dev/null")
+	}
 	if err != nil {
 		return shizukuOffMediaPayload()
 	}
@@ -574,30 +685,33 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 	_, _ = s.pipe.Exec(warmCtx, ":")
 	warmCancel()
 
-	tick := time.NewTicker(3 * time.Second)
-	defer tick.Stop()
+	// Adaptive polling: 3s while actively playing, 6s while paused/idle.
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			s.pipe.mu.Lock()
-			s.pipe.resetLocked()
-			s.pipe.mu.Unlock()
+			s.pipe.Close()
 			return
-		case <-tick.C:
-			pl := s.queryMediaPayload()
+		case <-timer.C:
+			pl := s.queryMediaPayload(true)
 			b, err := json.Marshal(pl)
-			if err != nil {
-				continue
+			if err == nil {
+				js := string(b)
+				s.mu.Lock()
+				changed := js != s.lastMedia
+				if changed {
+					s.lastMedia = js
+				}
+				s.mu.Unlock()
+				if changed {
+					_ = emit("MediaUpdated", js)
+				}
 			}
-			js := string(b)
-			s.mu.Lock()
-			changed := js != s.lastMedia
-			if changed {
-				s.lastMedia = js
-			}
-			s.mu.Unlock()
-			if changed {
-				_ = emit("MediaUpdated", js)
+			if pl.Playing {
+				timer.Reset(3 * time.Second)
+			} else {
+				timer.Reset(6 * time.Second)
 			}
 		}
 	}
@@ -605,7 +719,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 
 // MediaStatus is exposed as org.termux.QsNative.Rish.MediaStatus.
 func (s *Service) MediaStatus() (string, *dbus.Error) {
-	pl := s.queryMediaPayload()
+	pl := s.queryMediaPayload(false)
 	b, err := json.Marshal(pl)
 	if err != nil {
 		return "", dbus.MakeFailedError(err)
@@ -671,7 +785,7 @@ func (s *Service) MediaAction(action string) *dbus.Error {
 	}
 
 	time.Sleep(180 * time.Millisecond)
-	pl := s.queryMediaPayload()
+	pl := s.queryMediaPayload(false)
 	if b, err := json.Marshal(pl); err == nil {
 		js := string(b)
 		s.mu.Lock()

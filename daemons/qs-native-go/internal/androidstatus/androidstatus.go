@@ -16,6 +16,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/termux-reinstall/qs-native-go/internal/cmdutil"
 	"github.com/termux-reinstall/qs-native-go/internal/rish"
 	"github.com/termux-reinstall/qs-native-go/internal/types"
 )
@@ -80,7 +81,7 @@ func probeTermuxAPI() types.AndroidStatusPayload {
 
 	t0 := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
-	out, err := exec.CommandContext(ctx, batBin).Output()
+	out, err := cmdutil.Output(ctx, batBin)
 	cancel()
 	ms := uint64(time.Since(t0).Milliseconds())
 

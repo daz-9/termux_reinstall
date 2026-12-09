@@ -45,11 +45,19 @@ func New(pipe *rish.Pipe) *Service {
 	return &Service{rishPipe: pipe}
 }
 
-func (s *Service) query() types.BluetoothStatusPayload {
+func (s *Service) query(bg bool) types.BluetoothStatusPayload {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 
-	raw, err := s.rishPipe.Exec(ctx, "dumpsys bluetooth_manager")
+	var (
+		raw string
+		err error
+	)
+	if bg {
+		raw, err = s.rishPipe.ExecBg(ctx, "dumpsys bluetooth_manager")
+	} else {
+		raw, err = s.rishPipe.Exec(ctx, "dumpsys bluetooth_manager")
+	}
 	if err != nil {
 		return types.BluetoothStatusPayload{OK: false, Devices: []types.BluetoothDevice{}}
 	}
@@ -91,7 +99,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			pl := s.query()
+			pl := s.query(true)
 			if pl.OK {
 				_, _ = s.maybeEmit(pl)
 			}
@@ -101,7 +109,7 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 
 // Status is exposed as org.termux.QsNative.Bluetooth.Status.
 func (s *Service) Status() (string, *dbus.Error) {
-	pl := s.query()
+	pl := s.query(false)
 	js, err := s.maybeEmit(pl)
 	if err != nil {
 		return "", dbus.MakeFailedError(err)
@@ -112,7 +120,7 @@ func (s *Service) Status() (string, *dbus.Error) {
 // ConnectedDevices is exposed as org.termux.QsNative.Bluetooth.ConnectedDevices.
 // It returns a BluetoothStatusPayload JSON filtered to currently connected devices.
 func (s *Service) ConnectedDevices() (string, *dbus.Error) {
-	pl := s.query()
+	pl := s.query(false)
 	_, _ = s.maybeEmit(pl)
 
 	connected := make([]types.BluetoothDevice, 0, pl.ConnectedCount)
@@ -133,7 +141,7 @@ func (s *Service) ConnectedDevices() (string, *dbus.Error) {
 func (s *Service) Toggle(target string) *dbus.Error {
 	enable := target == "on"
 	if target == "" || target == "toggle" {
-		enable = !s.query().Enabled
+		enable = !s.query(false).Enabled
 	}
 	cmd := "svc bluetooth disable"
 	if enable {
@@ -144,7 +152,7 @@ func (s *Service) Toggle(target string) *dbus.Error {
 	if _, err := s.rishPipe.Exec(ctx, cmd); err != nil {
 		return dbus.MakeFailedError(err)
 	}
-	_, _ = s.maybeEmit(s.query())
+	_, _ = s.maybeEmit(s.query(false))
 	return nil
 }
 
