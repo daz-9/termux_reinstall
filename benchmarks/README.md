@@ -2,7 +2,7 @@
 
 > Recorded device measurements (Android 16, ARM Mali-G68 MC5) are saved in [`RESULTS.md`](RESULTS.md).
 
-Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayland (`sway`, `labwc`, `swayfx`) desktop stacks across CPU (`software` / `pixman`) and GPU (`VirGL ANGLE` / `PanVK + Zink` / Android native EGL) configurations.
+Isolated profiling scripts for comparing X11 (`i3`, `bspwm` + `picom`/`fastcompmgr`) and Wayland (`hyprland`/`hypr-android`, `sway`, `labwc`, `swayfx`, `sway-vulkan`) desktop stacks across CPU (`software` / `pixman`) and GPU (`VirGL ANGLE` / `PanVK + Zink` / Android native EGL) configurations.
 
 > **Note:** Run these from a Termux shell when no desktop session is active — each script launches an isolated `termux-x11 :9` instance and cleans up desktop processes between runs.
 
@@ -52,14 +52,14 @@ Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayla
 ## Usage
 
 ```bash
-python3 ~/termux_reinstall/benchmarks/profile_desktops.py
-python3 ~/termux_reinstall/benchmarks/profile_fps_2d.py
-python3 ~/termux_reinstall/benchmarks/profile_quickshell_panel.py
-python3 ~/termux_reinstall/benchmarks/profile_realistic.py
-python3 ~/termux_reinstall/benchmarks/profile_native_egl.py          # headless comparison
-python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui   # live zero-copy Termux:GUI
-python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py      # sway-vulkan on :9
-python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py --tgui --drawer both --rhi-info
+python3 ~/projects/termux_reinstall/benchmarks/profile_desktops.py
+python3 ~/projects/termux_reinstall/benchmarks/profile_fps_2d.py
+python3 ~/projects/termux_reinstall/benchmarks/profile_quickshell_panel.py
+python3 ~/projects/termux_reinstall/benchmarks/profile_realistic.py
+python3 ~/projects/termux_reinstall/benchmarks/profile_native_egl.py          # headless comparison
+python3 ~/projects/termux_reinstall/benchmarks/profile_native_egl.py --tgui   # live zero-copy Termux:GUI
+python3 ~/projects/termux_reinstall/benchmarks/profile_vulkan_wayland.py      # sway-vulkan on :9
+python3 ~/projects/termux_reinstall/benchmarks/profile_vulkan_wayland.py --tgui --drawer both --rhi-info
 python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_android.py --live
 python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_android.py --headless --with-quickshell --with-foot
 python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_quickshell_gpu.py --headless

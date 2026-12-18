@@ -13,7 +13,7 @@ Last updated: **2026-12-18 16:47 +03:00**
 | `bspwm + fastcompmgr` (`Termux:X11`) | `2026-11-15` | `2026-12-18 15:50` | `1924` | `55.6` | `22.4` / `71.3` | `6` | `73.2` | Default X11 baseline; `2.2%` comp CPU |
 | `sway` / `swayfx` (`Termux:X11` → `--native-egl`) | `2026-11-17` | `2026-12-08` | `400`–`1490` | `61.3`–`62.5` | `20.5`–`24.1` / `30.4`–`35.2` | `—` | `122.5`–`148.0` | First Wayland + native Mali-G68 EGL (`85.8k` `foot` lines/s) |
 | `sway-vulkan` (`Termux:GUI` zero-copy + `qs-native-go`) | `2026-12-09` | `2026-12-09` | `1327`–`1517` | `56.1`–`59.7` | `23.0`–`35.0` / `55.8`–`71.6` | `5`–`8` | `140.7`–`149.8` | Low WM CPU (`12`–`17%`), `65.6k` `foot` lines/s |
-| **`hypr-android` (Native Mali-G68 EGL, 90 Hz, `hyprland-gpu.qml`)** | `2026-12-17` | `2026-12-18 16:45` | **`1377`** | **`61.3`–`61.9`** | **`17.5`–`18.0`** / **`31.9`–`33.5`** | **`0`–`1`** | **`74.7`–`76.0`** | Direct `ANativeWindow` + `HyprlandFocusGrab` (`844 px` overlay) + native `Quickshell.Hyprland` IPC, `54.3k` `foot` lines/s |
+| **`hypr-android` (Native Mali-G68 EGL, 90 Hz, `hyprland-gpu.qml` → `hyprland.qml`)** | `2026-12-17` | `2026-12-18 16:45` | **`1377`** | **`61.3`–`61.9`** | **`17.5`–`18.0`** / **`31.9`–`33.5`** | **`0`–`1`** | **`74.7`–`76.0`** | Direct `ANativeWindow` + `HyprlandFocusGrab` (`844 px` overlay) + native `Quickshell.Hyprland` IPC, `54.3k` `foot` lines/s |
 
 ---
 
@@ -160,7 +160,7 @@ Source: `profile_hyprland_android.py --headless --with-quickshell --with-foot` (
 
 ## 10. Hyprland Quickshell GPU Backends (`hyprland-gpu.qml`, Tested 2026-12-18)
 
-Source: `profile_hyprland_quickshell_gpu.py --headless --toggles 6` (`hyprland_quickshell_gpu_results.json`), using consolidated 3-`PanelWindow` `hyprland-gpu.qml` with `QSG_RENDER_LOOP=basic` on `hypr-android --headless`.
+Source: `profile_hyprland_quickshell_gpu.py --headless --toggles 6` (`hyprland_quickshell_gpu_results.json`), using consolidated 3-`PanelWindow` `hyprland-gpu.qml` (since promoted to `quickshell/hyprland.qml` in `daz-9/termux-dotfiles`) with `QSG_RENDER_LOOP=basic` on `hypr-android --headless`.
 
 | QML | Backend | Drawer | Anim FPS | Avg (ms) | p95 (ms) | Max (ms) | Jank >20ms | Peak RSS (MB) | CPU% |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|

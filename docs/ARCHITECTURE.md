@@ -1,5 +1,8 @@
 # Wayland Native EGL (`--native-egl`) + Termux:GUI Architecture
 
+> [!NOTE]
+> This document covers the **`swayfx --native-egl` + `Termux:GUI`** Wayland stack. For the newer direct `ANativeWindow` + Kotlin/AIDL companion bridge stack (`hypr-android`, 90 Hz / 60 Hz), see [`daz-9/hyprland-android-native`](https://github.com/daz-9/hyprland-android-native).
+
 Technical reference and troubleshooting guide for the default `desktop-wayland` (`swayfx` + `Termux:GUI` + `--native-egl`) stack on Android (tested on Android 16, ARM Mali-G68 MC5, `2560×1600 @ 60 Hz`).
 
 ---
@@ -191,7 +194,7 @@ desktop-wayland [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--s
 `daemons/native/android_egl_probe.c` is a standalone, read-only probe that loads `/system/lib64/lib{EGL,GLESv2}.so` via `dlopen` and checks every required extension without touching the display:
 
 ```sh
-cc -O2 -Wall -Wextra ~/termux_reinstall/daemons/native/android_egl_probe.c -ldl -o "$TMPDIR/android_egl_probe"
+cc -O2 -Wall -Wextra ~/projects/termux_reinstall/daemons/native/android_egl_probe.c -ldl -o "$TMPDIR/android_egl_probe"
 "$TMPDIR/android_egl_probe"
 ```
 
@@ -216,9 +219,9 @@ grep -aq "SWAYFX_NATIVE_EGL" ~/.local/lib/libwlroots*.so* && echo "OK: patched w
 Run from a Termux shell with no active desktop session (see [`benchmarks/README.md`](../benchmarks/README.md) and [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md)):
 
 ```sh
-python3 ~/termux_reinstall/benchmarks/profile_native_egl.py                  # headless --x11 vs --native-egl
-python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --only-native-egl
-python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui         # live zero-copy Termux:GUI
+python3 ~/projects/termux_reinstall/benchmarks/profile_native_egl.py                  # headless --x11 vs --native-egl
+python3 ~/projects/termux_reinstall/benchmarks/profile_native_egl.py --only-native-egl
+python3 ~/projects/termux_reinstall/benchmarks/profile_native_egl.py --tgui         # live zero-copy Termux:GUI
 ```
 
 ---
@@ -241,7 +244,7 @@ Manual escape hatches:
 | Symptom | Likely Cause | Fix |
 | :--- | :--- | :--- |
 | `[!] --native-egl: /system/lib64/lib{EGL,GLESv2}.so unavailable` | Restricted SELinux policy or 32-bit/non-standard vendor path | Use `desktop-wayland --tgui` or `--x11`. |
-| `[!] --native-egl: patched wlroots runtime not found in ~/.local/lib` | Older `libwlroots` release installed | Re-run `python3 ~/termux_reinstall/configure.py --swayfx --wayland`. |
-| Display renders upside-down or R/B channels swapped | `~/.local/lib/libtgui_fix.so` missing or not preloaded | Re-run `python3 ~/termux_reinstall/configure.py --wayland` and verify `~/.local/lib/libtgui_fix.so` exists. If a future Termux:GUI APK fixes Y-inversion, set `SWAYFX_TGUI_NO_FLIP=1`. |
+| `[!] --native-egl: patched wlroots runtime not found in ~/.local/lib` | Older `libwlroots` release installed | Re-run `python3 ~/projects/termux_reinstall/configure.py --swayfx --wayland`. |
+| Display renders upside-down or R/B channels swapped | `~/.local/lib/libtgui_fix.so` missing or not preloaded | Re-run `python3 ~/projects/termux_reinstall/configure.py --wayland` and verify `~/.local/lib/libtgui_fix.so` exists. If a future Termux:GUI APK fixes Y-inversion, set `SWAYFX_TGUI_NO_FLIP=1`. |
 | Physical / Bluetooth keyboard doesn't type in `--native-egl` | Device is not rooted (`su` unavailable) or `SWAYFX_TGUI_EVDEV_KBD=0` | `Termux:GUI 0.1.6` drops `SurfaceView` key events; root `su` is required for `tgui-evdev-kbd`, or use `desktop-wayland --x11`. |
 | Wayland client crashes on EGL init (`eglGetDisplay` / `wayland-egl`) | `LD_LIBRARY_PATH` leaked `~/.local/lib/android-egl` into client | Ensure `swayfx` is launched via `desktop-wayland` (`start-wayland.sh`), not with a globally exported `LD_LIBRARY_PATH`. |

@@ -1,5 +1,8 @@
 # `termux_reinstall` Agent Remediation Spec
 
+> [!NOTE]
+> **Historical / Superseded:** Archived point-in-time remediation spec from 2026-12-03 (`GUI` branch, `8b77a9f`). Its actionable findings have since been resolved or superseded by `qs-native-go`, the standalone `termux-dotfiles` extraction, and `hypr-android`. Do not treat this file as an active task list.
+
 - **Target Repo:** `/data/data/com.termux/files/home/termux_reinstall`
 - **Audited Ref:** `GUI` (`8b77a9f`)
 - **Live Baseline:** Fresh Termux install with `setup.py --core --x11` and `configure.py --zsh --neovim --font --tmux --git --x11 --panvk --swayfx` completed.

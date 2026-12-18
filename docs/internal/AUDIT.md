@@ -1,5 +1,8 @@
 # `termux_reinstall` Audit Report
 
+> [!NOTE]
+> **Historical / Superseded:** Archived point-in-time audit from 2026-12-03 (`GUI` branch, `8b77a9f`). Its actionable findings have since been resolved or superseded by `qs-native-go`, the standalone `termux-dotfiles` extraction, and `hypr-android`. Kept for historical reference only.
+
 **Branch / Commit:** `GUI` (`8b77a9f`)  
 **Environment:** Fresh Termux install with every **Setup** (`Core`, `x11`) and **Configure** (`Zsh`, `Neovim`, `Font`, `Tmux`, `Git`, `x11`, `PanVK`, `SwayFX`) option selected.
 

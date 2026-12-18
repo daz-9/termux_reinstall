@@ -1,6 +1,6 @@
 # GUI Design & Architecture Rules
 
-All desktop GUI assets live under `dotfiles/` and `daemons/`, are deployed/compiled by `configure.py` (`configure_x11()` / `configure_wayland()`), and have their packages installed by `setup.py` (`install_x11()` / `install_wayland()`). **Always update the source files under `dotfiles/`, `daemons/`, or `configure.py` first and run `python3 configure.py --wayland` (and/or `--x11`)** rather than hand-editing files under `~/.config/`, `~/.local/`, or `$PREFIX/bin/`.
+All desktop dotfiles live in the standalone [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles) repo (`~/projects/termux-dotfiles`), daemons live under `daemons/` (including `qs-native-go`), and deployment/installation lives in `configure.py`, `configure_lib/`, and `setup.py`. **Always update the source files in `~/projects/termux-dotfiles`, `daemons/`, `configure.py`, or `configure_lib/` first and run `python3 configure.py --hyprland` (and/or `--wayland`, `--x11`)** rather than hand-editing files under `~/.config/`, `~/.local/`, or `$PREFIX/bin/`.
 
 ---
 
@@ -50,15 +50,17 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `xfce4
 - **Transparency & compositors:**
   - X11 (`bspwmrc`) uses `fastcompmgr` for lightweight Termux:X11 compositing.
   - Ensure a compositor is running before launching `quickshell` so translucent ARGB dock/popup surfaces render cleanly.
+  - **Hyprland (`hypr-android`, primary Wayland compositor):** Native Hyprland from [`daz-9/hyprland-android-native`](https://github.com/daz-9/hyprland-android-native) rendering directly via `ANativeWindow` + Android vendor Mali-G68 EGL (`eglSwapInterval(1)` on-demand VSync, selectable 90 Hz / 60 Hz), configured in `hypr/hyprland.lua` (`rounding = 24`, `gaps_in = 6`, `gaps_out = 12`, static Dual Kawase wallpaper-only blur, shadows disabled).
   - Wayland (`start-wayland.sh`) defaults to **`swayfx` + `Termux:GUI` + `--native-egl`** (isolated Android vendor `/system/lib64/lib{EGL,GLESv2}.so` via `~/.local/lib/android-egl/` + zero-copy `AHardwareBuffer` `EGLImageKHR` + `EGL_ANDROID_native_fence_sync`, `corner_radius 24`, blur/shadows disabled, with `~/.local/lib/libtgui_fix.so` fixing ABGR format, `WL_OUTPUT_TRANSFORM_FLIPPED_180`, and restoring `LD_LIBRARY_PATH`/`LD_PRELOAD` before `main()` so child Wayland clients stay on Termux Mesa/software). It also supports `--tgui` (Termux:GUI without native EGL), `--x11` (legacy nested Termux:X11 over Zink/PanVK with `WLR_GLES2_NO_DMABUF=1`), and `sway` (`pixman`). Prebuilt patched `wlroots`/`scenefx`/`swayfx` binaries and PanVK tooling live in [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and install into `~/.local`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full `--native-egl` architecture, env vars, and troubleshooting.
 
 ---
 
 ## 4. Bar Responsibilities & Spatial Separation
 
-- **Top bar (Polybar on X11; Quickshell `wayland.qml` topbar on Wayland) = read-only statusbar:**
+- **Top bar (Polybar on X11; Quickshell `hyprland.qml` on Hyprland / `wayland.qml` on Sway/SwayFX) = read-only statusbar:**
   - X11 (Polybar): left active window title (`xwindow`, truncated at 60 chars); right `cpu`, `memory` (`%gb_used% (%percentage_used%%)`), `battery`, `date`
-  - Wayland (Quickshell `wayland.qml` topbar): left `wmPill` (`SWAYFX` / `SWAY`) + active window title, centered `clockPill` (`date`), right status pills (`cpu`, `memory`, thermals, `wifi`, `volume`, and `battery` + watts)
+  - Hyprland (Quickshell `hyprland.qml`): consolidated 3-`PanelWindow` layout using `HyprlandFocusGrab` and native `Quickshell.Hyprland` IPC (`HYPRLAND` badge + active window title, centered `clockPill`, right status pills)
+  - Sway/SwayFX (Quickshell `wayland.qml` topbar): left `wmPill` (`SWAYFX` / `SWAY`) + active window title, centered `clockPill` (`date`), right status pills (`cpu`, `memory`, thermals, `wifi`, `volume`, and `battery` + watts)
   - **Do not** place workspace lists, launchers, or interactive click menus on the top bar.
 - **Left dock (Quickshell) = touch control surface:**
   - Anchored `top left` (`x=0px, y=80px` on X11; `margins.top: 12` below topbar on Wayland), `width=128px`, reserving `128px` left padding (`bspwm` struts + `bspc config left_padding 128`, or layer-shell exclusive zone on Wayland).
@@ -91,10 +93,10 @@ Termux:X11 is configured in **Touchscreen mode** (direct touch input rather than
 ## 6. Termux / Android Runtime Constraints
 
 - **SELinux `/proc` & `/sys` limits:** `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, `/sys/class/power_supply`, `/sys/class/net`, and `/sys/class/thermal` return `Permission denied` from unprivileged Termux processes. Never enable Polybar's `internal/cpu`, `internal/battery`, or `internal/temperature`:
-  - Read CPU via readable `/proc/<pid>/stat` (`qs-native cpu` / `qs-native sys-diag`).
-  - Read battery via `timeout 4 termux-battery-status` (`battery.sh` / `qs-native sys-diag`).
-  - Read RAM via `/proc/meminfo` (`internal/memory` / `qs-native sys-diag`).
-  - Query Android services (MediaSession, Focus/DND, Calendar) via the hardened `~/.local/bin/rish` / persistent `RishPipe` in `qs-native media-stream` (keeping `rish-shizuku.dex` chmod `0400` for Android 14+).
+  - Read CPU via readable `/proc/<pid>/stat` (`qs-native-go` / `qs-native cpu` / `qs-native sys-diag`).
+  - Read battery via `timeout 4 termux-battery-status` (`battery.sh` / `qs-native-go` / `qs-native sys-diag`).
+  - Read RAM via `/proc/meminfo` (`internal/memory` / `qs-native-go` / `qs-native sys-diag`).
+  - Query Android services (MediaSession, Focus/DND, Calendar, Wi-Fi, Notifications, Bluetooth) via the singular D-Bus daemon **`qs-native-go`** (`org.termux.QsNative` with persistent `rish.Pipe`, keeping `rish-shizuku.dex` chmod `0400` for Android 14+) or the legacy `qs-native` C helper.
 - **Hotkeys (`sxhkd 0.6.3`):** Never combine `{alt,super}` with a second `{...}` brace group when the command also expands `{...}`—keep separate `alt + ...` and `super + ...` stanzas.
 - **Safe X11 verification:** Test GUI changes headlessly on `DISPLAY=:9` (`termux-x11 :9` without `am start`) and kill all `:9` processes/sockets afterward so the foreground Android screen is never hijacked.
 - **Performance architecture & backlog:** See [docs/internal/AGENT_PERF_BACKLOG.md](docs/internal/AGENT_PERF_BACKLOG.md) for the implemented fast paths (never regress them) and remaining low-priority optimization backlog items.

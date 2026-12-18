@@ -5,21 +5,23 @@
 > [!CAUTION]
 > **Not ready to be used yet.** Expect rough edges.
 
-Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + X11/Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, SwayFX/Sway/bspwm, and Quickshell.
+Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + X11/Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, Hyprland/SwayFX/Sway/bspwm, and Quickshell.
 
 ## 📁 Repository Layout
 
 ```text
 termux_reinstall/
 ├── main.py            # Interactive Setup/Configure menu & CLI dispatcher
-├── setup.py           # Core & X11/Wayland pkg / toolchain installer
-├── configure.py       # Builds native binaries/cursors, installs PanVK/SwayFX releases, & deploys assets below
+├── setup.py           # Core & X11/Wayland/Hyprland pkg / toolchain installer
+├── configure.py       # CLI entrypoint for deploying configs, daemons & GPU stacks
+├── configure_lib/     # Modular configure helpers (common, shell, cursor, GUI/Hyprland)
 ├── daemons/           # Native C helpers (qs_native.c, tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), Go daemon (qs-native-go), wrappers & scripts
-├── dotfiles/          # Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway), & Quickshell configs
 ├── docs/              # Stack architecture notes (ARCHITECTURE.md for --native-egl + Termux:GUI, TERMUX_GUI_WIDGETS.md)
 ├── benchmarks/        # Profiling scripts & recorded results (RESULTS.md)
 └── .github/workflows/ # CI validation & aarch64-linux-android Go cross-compilation
 ```
+
+> **Dotfiles:** Zsh/Starship, Tmux, Termux, Lazygit, Neovim, Chromium, X11, Wayland (SwayFX/Sway), Hyprland (`hyprland.lua`), and Quickshell configs now live in the standalone [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles) repository (auto-resolved from `~/projects/termux-dotfiles`, or override via `TERMUX_DOTFILES_DIR` / `TERMUX_DOTFILES_REPO`).
 
 ---
 
@@ -64,7 +66,7 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 
 | Option | What it does |
 |--------|--------------|
-| **Zsh** | Installs [Oh My Zsh](https://ohmyz.sh/), `zsh-autosuggestions` + `zsh-syntax-highlighting` (plus `git`, `colored-man-pages`), wires up `zoxide`/`fzf`/`bat`/`yazi` (`y` wrapper)/`fastfetch` (skipped inside `tmux`/Neovim), prepends `~/.local/bin` to `PATH`, sets `.NET` env (`~/.dotnet/tools`, `DOTNET_ROOT`, `DOTNET_ROLL_FORWARD=Major`), installs [`dotfiles/shell/starship.toml`](dotfiles/shell/starship.toml) (`xmake`, C, Python, etc.), installs `~/.local/bin/rish`, and adds aliases |
+| **Zsh** | Installs [Oh My Zsh](https://ohmyz.sh/), `zsh-autosuggestions` + `zsh-syntax-highlighting` (plus `git`, `colored-man-pages`), wires up `zoxide`/`fzf`/`bat`/`yazi` (`y` wrapper)/`fastfetch` (skipped inside `tmux`/Neovim), prepends `~/.local/bin` to `PATH`, sets `.NET` env (`~/.dotnet/tools`, `DOTNET_ROOT`, `DOTNET_ROLL_FORWARD=Major`), installs `shell/starship.toml` from [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles) (`xmake`, C, Python, etc.), installs `~/.local/bin/rish`, and adds aliases |
 | **Neovim** | Installs [AstroNvim](https://astronvim.com/). Existing configs are backed up to `*.bak`. Uses Termux's native `clangd`, `lua-language-server`, `csharp-ls`, `basedpyright`, and `ruff` instead of Mason ([clangd#1944](https://github.com/clangd/clangd/issues/1944)), configures `nvim-dap` with Termux's native `lldb-dap` for C/C++/Rust debugging (including an `xmake` debug-build launch target), disables Mason auto-installs, fixes Termux italic comment clipping (`termux_cursor.lua`), and includes `tokyonight` + Snacks colorscheme preview |
 | **Font** | Installs JetBrainsMono Nerd Font (`~/.termux/font.ttf` & `~/.local/share/fonts/`), Catppuccin Mocha colors (`~/.termux/colors.properties`), and Termux app tweaks (`~/.termux/termux.properties`: `bell-character = ignore`, `hide-soft-keyboard-on-startup`, `volume-keys = volume`, `extra-keys = []`, `disable-hardware-keyboard-shortcuts = false`, `back-key=escape`) |
 | **Tmux** | Writes `~/.tmux.conf` (Catppuccin Mocha bar, mouse support, `Ctrl-a`/`Ctrl-b` prefix, `\|`/`-` splits, `Alt+Arrow` pane switching, `vi` copy mode with Android clipboard via `termux-clipboard-set`) |
@@ -106,8 +108,9 @@ Skip the menus by passing flags (case-insensitive, any number of them):
 
 ```sh
 python main.py --setup --configure
-python setup.py --core --wayland                               # or --x11 (or both)
-python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --panvk, --swayfx
+python setup.py --core --hyprland                              # or --wayland, --x11 (any combination)
+python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --hyprland, --panvk, --swayfx
+hypr-android                                                   # start native Hyprland (ANativeWindow + vendor EGL, 90Hz/60Hz)
 desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
 desktop-wayland [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL

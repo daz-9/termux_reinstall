@@ -1,12 +1,12 @@
-# `qs-native-go` (Go + Singular D-Bus Daemon Scaffold)
+# `qs-native-go` (Go + Singular D-Bus Daemon)
 
-Go replanning & exercise scaffold replacing the Rust rewrite path (`daemons/qs-native-rs`) and consolidating [`daemons/native/qs_native.c`](../native/qs_native.c) + [`daemons/scripts/quickshell/*.py`](../scripts/quickshell/) behind a **single persistent Go daemon** communicating over a **singular D-Bus socket**.
+Active Go daemon replacing the removed Rust prototype (`daemons/qs-native-rs`) and consolidating [`daemons/native/qs_native.c`](../native/qs_native.c) + [`daemons/scripts/quickshell/*.py`](../scripts/quickshell/) behind a **single persistent Go daemon** communicating over a **singular D-Bus socket** (built via `.github/workflows/build-qs-native-go.yml` and deployed by `configure_lib/gui.py`).
 
 ---
 
 ## 1. What Changed from the Rust Migration Path
 
-In `daemons/qs-native-rs/`:
+In the earlier Rust prototype (`daemons/qs-native-rs/`, now removed):
 - **Implemented in Rust (5/14):** `cpu`, `android-status`, `wifi`, `notifications`, `weather`.
 - **Stubbed in Rust (9/14):** `sys-diag`, `media-stream`, `media-status`, `focus-status`, `focus-toggle`, `calendar`, `wl-workspaces`, `hide-cursor`, `submenu-watch`.
 - **Architectural gap (`docs/internal/AGENT_PERF_BACKLOG.md` B1 & B2):** Even with Rust's `<2 ms` startup, every `android-status`, `wifi`, and `notifications` call still spawned a fresh `rish` (`app_process` JVM) or `termux-api` process (`~770–1140 ms` wall latency), and `pactl subscribe` spawned 3 processes per sink event.
@@ -32,9 +32,9 @@ Instead of 14 separate CLI invocations / separate long-running helper processes:
 | `org.termux.QsNative.Rish` | `MediaStatus() -> s`, `MediaAction(s)`, `MediaSeek(x)`, `FocusStatus() -> s`, `FocusToggle() -> s`, `Calendar(i) -> s` | `MediaUpdated(s)` | `qs_native.c`, `rish.rs` |
 | `org.termux.QsNative.Android` | `Probe() -> s`, `OpenShizuku()`, `DevSettings()` | — | `android_status.rs` |
 | `org.termux.QsNative.Wifi` | `Status() -> s`, `Scan(b) -> s`, `Toggle(s)`, `Connect(s)`, `OpenSettings()` | — | `wifi.rs` |
-| `org.termux.QsNative.Notifications` | `List() -> s`, `Snooze(s)`, `Open(s)`, `DismissAll()` | `NotificationsUpdated(s)` | `notifications.rs` |
-| `org.termux.QsNative.Weather` | `Current() -> s` | — | `weather.rs` |
-| `org.termux.QsNative.Wayland` | `Workspaces() -> s`, `ActivateWorkspace(s)`, `Windows() -> s`, `FocusWindow(s)`, `CloseWindow(s)` | `WorkspacesUpdated(s)`, `WindowsUpdated(s)` | `qs_native.c`, `wl_workspaces.rs` |
+| `org.termux.QsNative.Notifications` | `List() -> s`, `Snooze(s)`, `Open(s)`, `DismissAll()` | `NotificationsUpdated(s)` | `internal/notifications` (15s TTL cache + background refresh) |
+| `org.termux.QsNative.Weather` | `Current() -> s` | — | `internal/weather` |
+| `org.termux.QsNative.Wayland` | `Workspaces() -> s`, `ActivateWorkspace(s)`, `Windows() -> s`, `FocusWindow(s)`, `CloseWindow(s)` | `WorkspacesUpdated(s)`, `WindowsUpdated(s)` | `internal/wlworkspaces` (Hyprland `.socket.sock`/`.socket2.sock`, Sway IPC, `ext_workspace_manager_v1`) |
 | `org.termux.QsNative.X11` | `StartHideCursor()`, `StopHideCursor()`, `StartSubmenuWatch(as)`, `StopSubmenuWatch()` | `SubmenuClose()` | `qs_native.c`, `x11.rs` |
 | `org.termux.QsNative.Audio` | `Status() -> s`, `SetVolume(i)`, `AdjustVolume(i)`, `ToggleMute()` | `AudioUpdated(s)` | `docs/internal/AGENT_PERF_BACKLOG.md` B2 |
 | `org.termux.QsNative.Brightness` | `Status() -> s`, `Set(i)`, `Adjust(i)`, `SetAuto(b)` | `BrightnessUpdated(s)` | `m3e-gtk3-shell` Quick Settings / OSD |
@@ -75,31 +75,15 @@ Both `Status()`, `ConnectedDevices()` (filtered to `connected == true`), and `Bl
 
 ---
 
-## 3. Exercise Roadmap (Suggested Implementation Order)
+## 3. Implemented Packages & Deployment
 
-1. **Bus Introspection & Signal Streaming (`internal/bus/`)**
-   - Complete `introspect.Node` in `server.go` so `gdbus introspect --session -d org.termux.QsNative -o /org/termux/QsNative` works.
-   - Implement `Client.Subscribe` using `conn.AddMatchSignal` + `conn.Signal(ch)` in `client.go`.
-2. **CPU & System Diagnostics (`internal/procstats/`, `internal/sysdiag/`)**
-   - Port `/proc/<pid>/stat` jiffies + `/proc/meminfo` readers.
-   - Run the 2s/12s ticker in `sysdiag.Service.Run`, cache `types.SysDiagPayload`, and emit `SysDiagUpdated`.
-3. **Weather (`internal/weather/`)**
-   - Port Open-Meteo `net/http` fetch, config precedence, WMO mapping, and disk cache fallback.
-4. **Persistent `rish` Pipe (`internal/rish/`)**
-   - Build the single persistent `rish` child-process actor (`Pipe.Exec` with sentinel framing + restart-on-EOF).
-   - Implement `MediaStatus`, `MediaAction`, `FocusStatus`, `FocusToggle`, `Calendar`, and `MediaUpdated`.
-5. **Android Status, Wi-Fi & Notifications (`internal/androidstatus/`, `internal/wifi/`, `internal/notifications/`)**
-   - Port the probes/parsers and route Shizuku/dumpsys calls through `rish.Pipe` (solving Backlog `B1`).
-6. **Wayland Workspaces (`internal/wlworkspaces/`)**
-   - Connect to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` via `net.Dial("unix", ...)`, bind `ext_workspace_manager_v1`, emit `WorkspacesUpdated`, and wire `ActivateWorkspace`.
-7. **X11 Cursor & Submenu Watch (`internal/x11/`)**
-   - Connect to `TermuxX11SocketPath` (e.g., via `github.com/jezek/xgb` or pure-Go X11 wire) for `XFixes` cursor hiding and `XInput2` `XI_RawButtonPress` -> `SubmenuClose`.
-8. **PulseAudio Stream & Controls (`internal/audio/`)**
-   - Implement event-driven PulseAudio sink watcher (`B2`) emitting `AudioUpdated`, plus `SetVolume`, `AdjustVolume`, and `ToggleMute`.
-9. **Shell Widget Backends (`internal/brightness/`, `internal/bluetooth/`, `internal/clipboard/`, `internal/power/`, `Wayland.Windows`)**
-   - Implement screen brightness control (`BrightnessUpdated`), Android Bluetooth status/toggle (`BluetoothUpdated`), `cliphist` clipboard manager (`ClipboardUpdated`), Sway/Android power actions, and Sway IPC window tracking (`WindowsUpdated`) for `m3e-gtk3-shell`.
-10. **Deployment & CI Integration (when ready)**
-   - Add `_build_go_helpers` in `configure.py`, update `dotfiles/quickshell/` + `start-wayland.sh` / `start-x11.sh` to start `qs-native-go daemon` and talk over `org.termux.QsNative`, and replace `.github/workflows/build-qs-native.yml` with `GOOS=android GOARCH=arm64 go build`.
+All interfaces above are implemented under `internal/`:
+- **D-Bus & CLI (`internal/bus/`, `internal/types/`, `internal/cmdutil/`):** Session-bus server with `introspect.Node`, signal streaming (`Client.Subscribe`), and shared command helpers with unit tests.
+- **System & Weather (`internal/procstats/`, `internal/sysdiag/`, `internal/weather/`):** `/proc/<pid>/stat` + `/proc/meminfo` snapshots, periodic `SysDiagUpdated` emitter, and Open-Meteo HTTP + disk cache fallback.
+- **Persistent `rish` & Android Bridges (`internal/rish/`, `internal/androidstatus/`, `internal/wifi/`, `internal/notifications/`):** Single persistent `rish` child-process actor (`Pipe.Exec` with sentinel framing + restart-on-EOF) serving MediaSession, Focus/DND, Calendar, Android probe, Wi-Fi, and Notifications (with 15s TTL cache + background refresh).
+- **Compositors & Input (`internal/wlworkspaces/`, `internal/x11/`, `internal/ui/`):** Native Hyprland `.socket.sock`/`.socket2.sock`, Sway IPC, `ext_workspace_manager_v1`, X11 cursor/submenu watchers, and UI drawer action triggers.
+- **Audio & Shell Controls (`internal/audio/`, `internal/brightness/`, `internal/bluetooth/`, `internal/clipboard/`, `internal/power/`):** Event-driven PulseAudio watcher (`AudioUpdated`), brightness, Bluetooth status/toggle, clipboard history, and power actions.
+- **Deployment & CI:** Cross-compiled for `GOOS=android GOARCH=arm64` (stripped `~9.0 MB` binary) via `.github/workflows/build-qs-native-go.yml` and deployed by `configure_lib/gui.py` for `hypr-android`, `start-wayland.sh`, and `start-x11.sh`.
 
 ---
 
