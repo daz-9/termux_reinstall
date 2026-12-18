@@ -7,6 +7,20 @@ import subprocess
 # Everything that failed gets collected here and printed at the end
 failures: list[str] = []
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOTFILES_REPO = os.environ.get("TERMUX_DOTFILES_REPO", "https://github.com/daz-9/termux-dotfiles.git")
+DOTFILES_DIR = os.path.expanduser(
+    os.environ.get("TERMUX_DOTFILES_DIR", os.path.join(os.path.dirname(HERE), "termux-dotfiles"))
+)
+
+
+def ensure_dotfiles_repo() -> str:
+    """Ensure the standalone termux-dotfiles repo is present locally, cloning it if needed."""
+    if os.path.isdir(DOTFILES_DIR):
+        return DOTFILES_DIR
+    os.makedirs(os.path.dirname(DOTFILES_DIR), exist_ok=True)
+    print(f"[*] Cloning dotfiles repo into {DOTFILES_DIR} ...")
+    subprocess.run(["git", "clone", "--depth", "1", DOTFILES_REPO, DOTFILES_DIR], check=True)
+    return DOTFILES_DIR
 
 
 def run(cmd: str, desc: str, env: dict | None = None) -> bool:
@@ -21,7 +35,12 @@ def run(cmd: str, desc: str, env: dict | None = None) -> bool:
 
 
 def _asset_path(*parts: str) -> str:
-    """Return absolute path to an asset inside the repository."""
+    """Return absolute path to an asset inside the installer or standalone dotfiles repo."""
+    if parts and parts[0] == "dotfiles":
+        local_dir = os.path.join(HERE, "dotfiles")
+        if os.path.isdir(local_dir):
+            return os.path.join(HERE, *parts)
+        return os.path.join(ensure_dotfiles_repo(), *parts[1:])
     return os.path.join(HERE, *parts)
 
 
