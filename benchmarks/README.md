@@ -34,6 +34,21 @@ Isolated profiling scripts for comparing X11 (`bspwm` + `fastcompmgr`) and Wayla
    - Runs preflight checks (`sway-vulkan`, PanVK ICD, `vulkaninfo` `VK_KHR_wayland_surface`), compares Quickshell RHI backends (`software`, `vulkan`, `vulkan` + `QSG_RENDER_LOOP=basic`) plus optional `swayfx` GLES2 baseline (`--include-baseline`), and measures `WidgetHub` and/or `QuickSettings` drawer FPS, avg/p50/p95/max frame times, jank counts (`>20ms`, `>33.3ms`), CPU%, RSS, and optional `foot` 2D scroll (`--with-foot`).
    - Output JSON: `$TMPDIR/vulkan_wayland_bench_results.json`
 
+7. **`profile_hyprland_android.py`**
+   - Profiles the native Android EGL Hyprland stack (`hypr-android`) + `qs-native-go` Go D-Bus daemon + Quickshell + `foot`.
+   - Supports `--live` (safe, non-destructive attach to the running Hyprland session) and `--headless` (isolated `hypr-android --headless` cold-startup & benchmark run).
+   - Measures preflight health, `hyprctl` IPC latency, `qs-native-go` D-Bus RPC latency, steady-state CPU%/RSS, and optional Quickshell drawer FPS (`--with-quickshell`) and `foot` 2D scroll throughput (`--with-foot`).
+   - Output JSON: `$TMPDIR/hyprland_android_bench_results.json`
+
+8. **`profile_hyprland_quickshell_gpu.py`**
+   - Compares Quickshell RHI backends (`software`, `opengl`, `vulkan`) on `hypr-android` using the consolidated 3-PanelWindow `hyprland-gpu.qml` (plus optional `--include-baseline` for the 7-PanelWindow `hyprland.qml`).
+   - Supports `--headless` (isolated `hypr-android --headless`) and `--live` (non-destructive attach to running `hypr-android`), toggling `WidgetHub` and/or `QuickSettings` (`--drawer widgets|quicksettings|both`) and reporting FPS, avg/p50/p95/max frame times, jank counts (`>16.7ms`, `>20ms`, `>33.3ms`), CPU%, and peak RSS.
+   - Output JSON: `$TMPDIR/hyprland_quickshell_gpu_results.json`
+
+9. **`profile_x11_compositors.py`**
+   - Compares X11 WM × compositor combinations (`i3 + picom`, `i3 + fastcompmgr`, `bspwm + picom`, `bspwm + fastcompmgr`) on an isolated `Termux:X11 :9` instance, measuring cold startup, Quickshell `WidgetHub` animation FPS, avg/p95/max frame times, jank counts, compositor CPU%, and peak RSS.
+   - Output JSON: `$TMPDIR/x11_compositors_bench_results.json`
+
 ## Usage
 
 ```bash
@@ -45,4 +60,9 @@ python3 ~/termux_reinstall/benchmarks/profile_native_egl.py          # headless 
 python3 ~/termux_reinstall/benchmarks/profile_native_egl.py --tgui   # live zero-copy Termux:GUI
 python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py      # sway-vulkan on :9
 python3 ~/termux_reinstall/benchmarks/profile_vulkan_wayland.py --tgui --drawer both --rhi-info
+python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_android.py --live
+python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_android.py --headless --with-quickshell --with-foot
+python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_quickshell_gpu.py --headless
+python3 ~/projects/termux_reinstall/benchmarks/profile_hyprland_quickshell_gpu.py --headless --include-baseline --drawer both
+python3 ~/projects/termux_reinstall/benchmarks/profile_x11_compositors.py
 ```

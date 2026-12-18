@@ -1,6 +1,7 @@
 package wlworkspaces
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,24 +32,168 @@ const (
 
 // Service implements org.termux.QsNative.Wayland on the singular D-Bus socket.
 type Service struct {
-	mu      sync.RWMutex
-	sock    string
-	ws      types.WorkspacesPayload
-	wins    types.WindowsPayload
-	hasWS   bool
-	hasWins bool
+	mu        sync.RWMutex
+	sock      string
+	hyprSock  string
+	hyprSock2 string
+	ws        types.WorkspacesPayload
+	wins      types.WindowsPayload
+	hasWS     bool
+	hasWins   bool
 }
 
-// New returns a Wayland/Sway workspaces & windows service.
+// New returns a Wayland (Sway/SwayFX or Hyprland) workspaces & windows service.
 func New() *Service {
 	sock := os.Getenv("SWAYSOCK")
 	if sock == "" {
 		sock = os.Getenv("I3SOCK")
 	}
+	var hyprSock, hyprSock2 string
+	if sig := os.Getenv("HYPRLAND_INSTANCE_SIGNATURE"); sig != "" {
+		rt := os.Getenv("XDG_RUNTIME_DIR")
+		if rt == "" {
+			prefix := os.Getenv("PREFIX")
+			if prefix == "" {
+				prefix = "/data/data/com.termux/files/usr"
+			}
+			rt = filepath.Join(prefix, "tmp", "h")
+		}
+		hyprSock = filepath.Join(rt, "hypr", sig, ".socket.sock")
+		hyprSock2 = filepath.Join(rt, "hypr", sig, ".socket2.sock")
+	}
 	return &Service{
-		sock: sock,
-		ws:   types.WorkspacesPayload{Workspaces: []types.WorkspaceItem{}},
-		wins: types.WindowsPayload{Windows: []types.WindowItem{}},
+		sock:      sock,
+		hyprSock:  hyprSock,
+		hyprSock2: hyprSock2,
+		ws:        types.WorkspacesPayload{Workspaces: []types.WorkspaceItem{}},
+		wins:      types.WindowsPayload{Windows: []types.WindowItem{}},
+	}
+}
+
+func hyprCall(sock, cmd string) ([]byte, error) {
+	conn, err := net.DialTimeout("unix", sock, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := conn.Write([]byte(cmd)); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(conn)
+}
+
+func (s *Service) refreshHyprWorkspaces(emit func(string, ...any) error) {
+	if s.hyprSock == "" {
+		return
+	}
+	body, err := hyprCall(s.hyprSock, "j/workspaces")
+	if err != nil {
+		return
+	}
+	var raw []struct {
+		ID      int    `json:"id"`
+		Name    string `json:"name"`
+		Monitor string `json:"monitor"`
+	}
+	if json.Unmarshal(body, &raw) != nil {
+		return
+	}
+	activeID := -1
+	if ab, err := hyprCall(s.hyprSock, "j/activeworkspace"); err == nil {
+		var act struct {
+			ID int `json:"id"`
+		}
+		if json.Unmarshal(ab, &act) == nil {
+			activeID = act.ID
+		}
+	}
+	items := make([]types.WorkspaceItem, 0, len(raw))
+	for _, r := range raw {
+		if r.ID <= 0 {
+			continue
+		}
+		idStr := strconv.Itoa(r.ID)
+		name := r.Name
+		if name == "" {
+			name = idStr
+		}
+		items = append(items, types.WorkspaceItem{
+			ID:      idStr,
+			Name:    name,
+			Active:  r.ID == activeID,
+			Outputs: r.Monitor,
+		})
+	}
+	pl := types.WorkspacesPayload{Workspaces: items}
+	s.mu.Lock()
+	s.ws = pl
+	s.hasWS = true
+	s.mu.Unlock()
+	if emit != nil {
+		if b, err := json.Marshal(pl); err == nil {
+			_ = emit("WorkspacesUpdated", string(b))
+		}
+	}
+}
+
+func (s *Service) refreshHyprWindows(emit func(string, ...any) error) {
+	if s.hyprSock == "" {
+		return
+	}
+	body, err := hyprCall(s.hyprSock, "j/clients")
+	if err != nil {
+		return
+	}
+	var raw []struct {
+		Address   string `json:"address"`
+		Class     string `json:"class"`
+		Title     string `json:"title"`
+		Workspace struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"workspace"`
+	}
+	if json.Unmarshal(body, &raw) != nil {
+		return
+	}
+	focusedAddr := ""
+	if ab, err := hyprCall(s.hyprSock, "j/activewindow"); err == nil {
+		var act struct {
+			Address string `json:"address"`
+		}
+		if json.Unmarshal(ab, &act) == nil {
+			focusedAddr = act.Address
+		}
+	}
+	pl := types.WindowsPayload{
+		FocusedID: focusedAddr,
+		Windows:   make([]types.WindowItem, 0, len(raw)),
+	}
+	for _, c := range raw {
+		if c.Address == "" {
+			continue
+		}
+		wsName := c.Workspace.Name
+		if wsName == "" && c.Workspace.ID > 0 {
+			wsName = strconv.Itoa(c.Workspace.ID)
+		}
+		pl.Windows = append(pl.Windows, types.WindowItem{
+			ID:        c.Address,
+			AppID:     c.Class,
+			Title:     c.Title,
+			Workspace: wsName,
+			Focused:   focusedAddr != "" && c.Address == focusedAddr,
+		})
+	}
+	s.mu.Lock()
+	s.wins = pl
+	s.hasWins = true
+	s.mu.Unlock()
+	if emit != nil {
+		if b, err := json.Marshal(pl); err == nil {
+			_ = emit("WindowsUpdated", string(b))
+		}
 	}
 }
 
@@ -200,8 +347,12 @@ func (s *Service) refreshWindows(emit func(string, ...any) error) {
 	}
 }
 
-// Run subscribes to Sway IPC workspace + window events and emits D-Bus signals.
+// Run subscribes to Sway or Hyprland IPC workspace + window events and emits D-Bus signals.
 func (s *Service) Run(ctx context.Context, emit func(signal string, values ...any) error) {
+	if s.sock == "" && s.hyprSock != "" {
+		s.runHyprland(ctx, emit)
+		return
+	}
 	if s.sock == "" {
 		<-ctx.Done()
 		return
@@ -247,14 +398,51 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 	}
 }
 
+func (s *Service) runHyprland(ctx context.Context, emit func(signal string, values ...any) error) {
+	s.refreshHyprWorkspaces(emit)
+	s.refreshHyprWindows(emit)
+
+	conn, err := net.DialTimeout("unix", s.hyprSock2, 2*time.Second)
+	if err != nil {
+		<-ctx.Done()
+		return
+	}
+	go func() {
+		<-ctx.Done()
+		_ = conn.Close()
+	}()
+
+	sc := bufio.NewScanner(conn)
+	sc.Buffer(make([]byte, 64*1024), 512*1024)
+	for sc.Scan() {
+		line := sc.Text()
+		ev, _, _ := strings.Cut(line, ">>")
+		switch ev {
+		case "workspace", "workspacev2", "createworkspace", "createworkspacev2",
+			"destroyworkspace", "destroyworkspacev2", "moveworkspace", "moveworkspacev2",
+			"focusedmon", "focusedmonv2", "urgent":
+			s.refreshHyprWorkspaces(emit)
+			s.refreshHyprWindows(emit)
+		case "openwindow", "closewindow", "movewindow", "movewindowv2",
+			"activewindow", "activewindowv2", "windowtitle", "windowtitlev2":
+			s.refreshHyprWorkspaces(emit)
+			s.refreshHyprWindows(emit)
+		}
+	}
+}
+
 // Workspaces is exposed as org.termux.QsNative.Wayland.Workspaces.
 func (s *Service) Workspaces() (string, *dbus.Error) {
 	s.mu.RLock()
 	has := s.hasWS
 	pl := s.ws
 	s.mu.RUnlock()
-	if !has && s.sock != "" {
-		s.refreshWorkspaces(nil)
+	if !has {
+		if s.sock != "" {
+			s.refreshWorkspaces(nil)
+		} else if s.hyprSock != "" {
+			s.refreshHyprWorkspaces(nil)
+		}
 		s.mu.RLock()
 		pl = s.ws
 		s.mu.RUnlock()
@@ -268,14 +456,20 @@ func (s *Service) Workspaces() (string, *dbus.Error) {
 
 // ActivateWorkspace is exposed as org.termux.QsNative.Wayland.ActivateWorkspace.
 func (s *Service) ActivateWorkspace(id string) *dbus.Error {
-	if s.sock == "" {
-		return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK not set"))
+	if s.sock != "" {
+		cmd := fmt.Sprintf("workspace %q", strings.TrimSpace(id))
+		if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	cmd := fmt.Sprintf("workspace %q", strings.TrimSpace(id))
-	if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
-		return dbus.MakeFailedError(err)
+	if s.hyprSock != "" {
+		if _, err := hyprCall(s.hyprSock, "dispatch workspace "+strings.TrimSpace(id)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	return nil
+	return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK and HYPRLAND_INSTANCE_SIGNATURE not set"))
 }
 
 // Windows is exposed as org.termux.QsNative.Wayland.Windows.
@@ -284,8 +478,12 @@ func (s *Service) Windows() (string, *dbus.Error) {
 	has := s.hasWins
 	pl := s.wins
 	s.mu.RUnlock()
-	if !has && s.sock != "" {
-		s.refreshWindows(nil)
+	if !has {
+		if s.sock != "" {
+			s.refreshWindows(nil)
+		} else if s.hyprSock != "" {
+			s.refreshHyprWindows(nil)
+		}
 		s.mu.RLock()
 		pl = s.wins
 		s.mu.RUnlock()
@@ -299,24 +497,36 @@ func (s *Service) Windows() (string, *dbus.Error) {
 
 // FocusWindow is exposed as org.termux.QsNative.Wayland.FocusWindow.
 func (s *Service) FocusWindow(id string) *dbus.Error {
-	if s.sock == "" {
-		return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK not set"))
+	if s.sock != "" {
+		cmd := fmt.Sprintf("[con_id=%s] focus", strings.TrimSpace(id))
+		if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	cmd := fmt.Sprintf("[con_id=%s] focus", strings.TrimSpace(id))
-	if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
-		return dbus.MakeFailedError(err)
+	if s.hyprSock != "" {
+		if _, err := hyprCall(s.hyprSock, "dispatch focuswindow address:"+strings.TrimSpace(id)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	return nil
+	return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK and HYPRLAND_INSTANCE_SIGNATURE not set"))
 }
 
 // CloseWindow is exposed as org.termux.QsNative.Wayland.CloseWindow.
 func (s *Service) CloseWindow(id string) *dbus.Error {
-	if s.sock == "" {
-		return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK not set"))
+	if s.sock != "" {
+		cmd := fmt.Sprintf("[con_id=%s] kill", strings.TrimSpace(id))
+		if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	cmd := fmt.Sprintf("[con_id=%s] kill", strings.TrimSpace(id))
-	if _, _, err := swayCall(s.sock, ipcRunCommand, []byte(cmd)); err != nil {
-		return dbus.MakeFailedError(err)
+	if s.hyprSock != "" {
+		if _, err := hyprCall(s.hyprSock, "dispatch closewindow address:"+strings.TrimSpace(id)); err != nil {
+			return dbus.MakeFailedError(err)
+		}
+		return nil
 	}
-	return nil
+	return dbus.MakeFailedError(fmt.Errorf("SWAYSOCK and HYPRLAND_INSTANCE_SIGNATURE not set"))
 }

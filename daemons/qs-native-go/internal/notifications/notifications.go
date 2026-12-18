@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -45,9 +46,12 @@ var (
 
 // Service implements org.termux.QsNative.Notifications on the singular D-Bus socket.
 type Service struct {
-	rishPipe *rish.Pipe
-	emitFn   func(signal string, values ...any) error
-	lastJSON string
+	rishPipe   *rish.Pipe
+	emitFn     func(signal string, values ...any) error
+	mu         sync.RWMutex
+	lastJSON   string
+	lastAt     time.Time
+	refreshing bool
 }
 
 // New returns a Notifications service.
@@ -329,9 +333,58 @@ func (s *Service) queryList(ctx context.Context, bg bool) types.NotificationsPay
 	}
 }
 
+func (s *Service) refresh(ctx context.Context, bg bool) (string, error) {
+	pl := s.queryList(ctx, bg)
+	b, err := json.Marshal(pl)
+	if err != nil {
+		return "", err
+	}
+	js := string(b)
+	s.mu.Lock()
+	changed := js != s.lastJSON
+	s.lastJSON = js
+	s.lastAt = time.Now()
+	emit := s.emitFn
+	s.mu.Unlock()
+	if changed && emit != nil {
+		_ = emit("NotificationsUpdated", js)
+	}
+	return js, nil
+}
+
+func (s *Service) refreshAsync() {
+	s.mu.Lock()
+	if s.refreshing {
+		s.mu.Unlock()
+		return
+	}
+	s.refreshing = true
+	s.mu.Unlock()
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.refreshing = false
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = s.refresh(ctx, true)
+	}()
+}
+
 // Run polls notifications every 10s and emits NotificationsUpdated when changed.
 func (s *Service) Run(ctx context.Context, emit func(signal string, values ...any) error) {
+	s.mu.Lock()
 	s.emitFn = emit
+	s.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(1500 * time.Millisecond):
+		_, _ = s.refresh(ctx, true)
+	}
+
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	for {
@@ -339,28 +392,30 @@ func (s *Service) Run(ctx context.Context, emit func(signal string, values ...an
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			pl := s.queryList(ctx, true)
-			b, err := json.Marshal(pl)
-			if err != nil {
-				continue
-			}
-			js := string(b)
-			if js != s.lastJSON {
-				s.lastJSON = js
-				_ = emit("NotificationsUpdated", js)
-			}
+			_, _ = s.refresh(ctx, true)
 		}
 	}
 }
 
 // List is exposed as org.termux.QsNative.Notifications.List.
 func (s *Service) List() (string, *dbus.Error) {
-	pl := s.queryList(context.Background(), false)
-	b, err := json.Marshal(pl)
+	s.mu.RLock()
+	cached := s.lastJSON
+	age := time.Since(s.lastAt)
+	s.mu.RUnlock()
+
+	if cached != "" && age < 15*time.Second {
+		if age > 5*time.Second {
+			s.refreshAsync()
+		}
+		return cached, nil
+	}
+
+	js, err := s.refresh(context.Background(), false)
 	if err != nil {
 		return "", dbus.MakeFailedError(err)
 	}
-	return string(b), nil
+	return js, nil
 }
 
 // Snooze is exposed as org.termux.QsNative.Notifications.Snooze.
@@ -374,6 +429,9 @@ func (s *Service) Snooze(key string) *dbus.Error {
 	if _, err := s.rishPipe.Exec(ctx, "cmd notification snooze --for 3600000 "+escaped); err != nil {
 		return dbus.MakeFailedError(err)
 	}
+	s.mu.Lock()
+	s.lastAt = time.Time{}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -404,9 +462,15 @@ func (s *Service) DismissAll() *dbus.Error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_, _ = s.rishPipe.Exec(ctx, "service call notification 1")
-	if s.emitFn != nil {
-		b, _ := json.Marshal(types.NotificationsPayload{OK: true, Notifications: []types.NotificationItem{}, Source: "rish"})
-		_ = s.emitFn("NotificationsUpdated", string(b))
+	b, _ := json.Marshal(types.NotificationsPayload{OK: true, Notifications: []types.NotificationItem{}, Source: "rish"})
+	js := string(b)
+	s.mu.Lock()
+	s.lastJSON = js
+	s.lastAt = time.Time{}
+	emit := s.emitFn
+	s.mu.Unlock()
+	if emit != nil {
+		_ = emit("NotificationsUpdated", js)
 	}
 	return nil
 }
