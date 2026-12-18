@@ -24,11 +24,11 @@ Item {
         color: Theme.colPopupBase
         border.color: Theme.colSurface1
         border.width: 2
-        layer.enabled: true
+        layer.enabled: sessionSlideAnim.running
 
         Behavior on y {
             enabled: !sessionDrag.active
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { id: sessionSlideAnim; duration: 180; easing.type: Easing.OutCubic }
         }
 
         DragHandler {

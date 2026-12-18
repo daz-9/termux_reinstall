@@ -130,7 +130,7 @@ Scope {
             if (!hub.widgetsOpen) return;
             hub.refreshAndroidStatusIfStale();
             hub.refreshWifiIfStale();
-            hub.refreshMedia();
+            if (!hub.externalStreams) hub.refreshMedia();
             hub.refreshFocus();
             hub.rebuildCalendarGrid(false);
             hub.queryCalendarMonthIfStale(hub.calViewYear, hub.calViewMonth);
@@ -156,13 +156,22 @@ Scope {
 
     Timer {
         id: startupWarmTimer
-        interval: 2200
+        interval: 3000
         running: true
         repeat: false
         onTriggered: {
             hub.rebuildCalendarGrid(false);
-            hub.refreshAndroidStatusIfStale();
             hub.refreshWifiIfStale();
+            hub.refreshAndroidStatusIfStale();
+        }
+    }
+
+    Timer {
+        id: startupWarmTimer2
+        interval: 5000
+        running: true
+        repeat: false
+        onTriggered: {
             hub.queryCalendarMonthIfStale(hub.calViewYear, hub.calViewMonth);
             hub.refreshWeatherIfStale();
         }
@@ -974,7 +983,7 @@ Scope {
     Timer {
         id: mediaPollTimer
         interval: 5000
-        running: hub.widgetsOpen || hub.quickSettingsOpen
+        running: !hub.externalStreams && (hub.widgetsOpen || hub.quickSettingsOpen)
         repeat: true
         onTriggered: hub.refreshMedia()
     }

@@ -2,6 +2,8 @@
 
 export QT_QPA_PLATFORM=wayland
 export QT_QUICK_BACKEND=software
+export QT_IM_MODULE=none
+export QT_LOGGING_RULES="${QT_LOGGING_RULES:-qt.qpa.wayland.textinput.warning=false}"
 export XCURSOR_THEME="${XCURSOR_THEME:-TouchDot-Mocha}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-32}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/data/data/com.termux/files/usr/tmp}}"
@@ -13,7 +15,7 @@ unset GALLIUM_DRIVER VK_DRIVER_FILES VK_ICD_FILENAMES WLR_GLES2_NO_DMABUF LD_LIB
 
 # Match nested wlroots X11-1 window to the full outer Termux:X11 display size
 # (runs in the background so it never delays Quickshell startup)
-if [ "${WLR_BACKENDS:-x11}" = "x11" ]; then
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ "${WLR_BACKENDS:-x11}" = "x11" ]; then
   python3 - <<'PY' >/dev/null 2>&1 &
 import os, subprocess
 from ctypes import CDLL, POINTER, Structure, byref, c_int, c_long, c_uint, c_ulong, c_void_p
@@ -64,31 +66,31 @@ if dpy:
 PY
 fi
 
-pkill -x quickshell 2>/dev/null || true
-while pgrep -u "$(id -u)" -x quickshell >/dev/null 2>&1; do
-  sleep 0.2
-done
+if pgrep -u "$(id -u)" -x quickshell >/dev/null 2>&1; then
+  pkill -x quickshell 2>/dev/null || true
+  while pgrep -u "$(id -u)" -x quickshell >/dev/null 2>&1; do
+    sleep 0.1
+  done
+fi
 pkill -f "qs-native (media-stream|submenu-watch|sys-diag|wl-workspaces)" 2>/dev/null || true
-pkill -f "qs-native-go" 2>/dev/null || true
-i=0
-while [ "$i" -lt 10 ] && pgrep -u "$(id -u)" -f "qs-native-go" >/dev/null 2>&1; do
-  i=$((i + 1))
-  sleep 0.05
-done
-pkill -9 -f "qs-native-go" 2>/dev/null || true
-
-if [ -x "$HOME/.local/bin/qs-native-go" ] && { [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -n "${QS_NATIVE_DBUS_ADDR:-}" ]; }; then
-  GO_LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/qs-native-go.log"
-  "$HOME/.local/bin/qs-native-go" daemon >> "$GO_LOG" 2>&1 &
+if pgrep -u "$(id -u)" -f "qs-native-go" >/dev/null 2>&1; then
+  pkill -f "qs-native-go" 2>/dev/null || true
   i=0
-  while [ "$i" -lt 20 ]; do
-    if "$HOME/.local/bin/qs-native-go" cpu >/dev/null 2>&1; then
-      break
-    fi
+  while [ "$i" -lt 10 ] && pgrep -u "$(id -u)" -f "qs-native-go" >/dev/null 2>&1; do
     i=$((i + 1))
     sleep 0.05
   done
+  pkill -9 -f "qs-native-go" 2>/dev/null || true
+fi
+
+if [ -x "$HOME/.local/bin/qs-native-go" ] && { [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || [ -n "${QS_NATIVE_DBUS_ADDR:-}" ]; }; then
+  GO_LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/qs-native-go.log"
+  "$HOME/.local/bin/qs-native-go" daemon > "$GO_LOG" 2>&1 &
 fi
 
 LOG="${TMPDIR:-/data/data/com.termux/files/usr/tmp}/quickshell-wayland.log"
-quickshell -p "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/wayland.qml" >> "$LOG" 2>&1 &
+QS_QML="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/wayland.qml"
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/hyprland.qml" ]; then
+  QS_QML="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/hyprland.qml"
+fi
+quickshell -p "$QS_QML" > "$LOG" 2>&1 &
