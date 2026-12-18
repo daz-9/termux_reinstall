@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from configure_lib.common import (
+    HERE,
     _append_rc_block,
     _asset_path,
     _build_c_artifact,
@@ -21,6 +22,12 @@ from configure_lib.shell import _install_nerd_font_gui, configure_rish
 WALLPAPER_URL = "https://raw.githubusercontent.com/Ahwxorg/Wallpapers/main/aenami/alena-aenami-eternity-1080px.jpg"
 SWAYFX_PANVK_REF = os.environ.get("SWAYFX_PANVK_REF", "v0.6.1-panvk4")
 SWAYFX_PANVK_RAW = f"https://raw.githubusercontent.com/daz-9/termux-swayfx-panvk/{SWAYFX_PANVK_REF}"
+HYPRLAND_ANDROID_REPO = os.environ.get("HYPRLAND_ANDROID_REPO", "daz-9/hyprland-android-native")
+HYPRLAND_ANDROID_REF = os.environ.get("HYPRLAND_ANDROID_REF", "main")
+HYPRLAND_ANDROID_RAW = f"https://raw.githubusercontent.com/{HYPRLAND_ANDROID_REPO}/{HYPRLAND_ANDROID_REF}"
+HYPRLAND_ANDROID_DIR = os.path.expanduser(
+    os.environ.get("HYPRLAND_ANDROID_DIR", os.path.join(os.path.dirname(HERE), "hyprland-android-native"))
+)
 
 PANVK_ENV_MARKER = "# >>> panvk hardware acceleration >>>"
 PANVK_ENV_ZSH = f"""
@@ -287,3 +294,158 @@ def configure_wayland() -> int:
     for src_parts, dest_raw, mode in wayland_assets:
         _install_asset(src_parts, dest_raw, mode)
     return 0
+
+
+def _download_gh_latest_artifact(repo: str, workflow: str, artifact_name: str, dest_dir: str, desc: str) -> bool:
+    """Download the latest successful GitHub Actions artifact for a workflow using `gh`."""
+    if not shutil.which("gh"):
+        print(f"[-] {desc} skipped: 'gh' CLI not found in PATH")
+        failures.append(desc)
+        return False
+    try:
+        res = subprocess.run(
+            ["gh", "run", "list", "-R", repo, "-w", workflow, "-s", "success", "-L", "1", "--json", "databaseId", "--jq", ".[0].databaseId"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        run_id = res.stdout.strip()
+        if not run_id:
+            print(f"[-] {desc} failed: no successful runs found for {workflow} in {repo}")
+            failures.append(desc)
+            return False
+        subprocess.run(
+            ["gh", "run", "download", run_id, "-R", repo, "-n", artifact_name, "-D", dest_dir],
+            check=True,
+        )
+        print(f"[+] downloaded {artifact_name} (run {run_id})")
+        return True
+    except (subprocess.CalledProcessError, OSError) as e:
+        print(f"[-] {desc} failed: {e}")
+        failures.append(desc)
+        return False
+
+
+def configure_hyprland() -> int:
+    """Install native Hyprland (ANativeWindow + vendor EGL) from daz-9/hyprland-android-native and deploy configs."""
+    _configure_gui_common()
+    ok = True
+
+    # 1. Android vendor EGL/GLES symlinks (~/.local/lib/android-egl)
+    if os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK):
+        android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
+        os.makedirs(android_egl_dir, exist_ok=True)
+        for soname, target in (
+            ("libEGL.so.1", "/system/lib64/libEGL.so"),
+            ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
+        ):
+            link_path = os.path.join(android_egl_dir, soname)
+            if os.path.lexists(link_path):
+                os.unlink(link_path)
+            os.symlink(target, link_path)
+        print("[+] linked Android vendor EGL/GLES in ~/.local/lib/android-egl")
+
+    hypr_prefix = os.path.expanduser("~/.local/hyprland")
+    local_bin = os.path.expanduser("~/.local/bin")
+    for d in (
+        os.path.join(hypr_prefix, "bin"),
+        os.path.join(hypr_prefix, "lib"),
+        os.path.join(hypr_prefix, "share"),
+        local_bin,
+    ):
+        os.makedirs(d, exist_ok=True)
+
+    # 2. Pull prebuilt Aquamarine + Hyprland tarball, hyprctl, and bridge APK from hyprland-android-native CI
+    with tempfile.TemporaryDirectory() as tmp:
+        if _download_gh_latest_artifact(
+            HYPRLAND_ANDROID_REPO,
+            "build-aquamarine-hyprland.yml",
+            "hyprland-android-native-aarch64",
+            tmp,
+            "downloading Hyprland + Aquamarine ARM64 tarball",
+        ):
+            tarball = os.path.join(tmp, "hyprland-android-native-aarch64.tar.gz")
+            if os.path.isfile(tarball):
+                ok = run(f"tar -xzf '{tarball}' -C '{hypr_prefix}'", "extracting hyprland-android-native tarball") and ok
+            else:
+                print(f"[-] expected tarball not found: {tarball}")
+                failures.append("extracting hyprland-android-native tarball")
+                ok = False
+        else:
+            ok = False
+
+        hyprctl_tmp = os.path.join(tmp, "hyprctl_art")
+        os.makedirs(hyprctl_tmp, exist_ok=True)
+        if _download_gh_latest_artifact(
+            HYPRLAND_ANDROID_REPO,
+            "build-hyprctl.yml",
+            "hyprctl-aarch64",
+            hyprctl_tmp,
+            "downloading hyprctl ARM64 binary",
+        ):
+            src_hyprctl = os.path.join(hyprctl_tmp, "hyprctl")
+            if os.path.isfile(src_hyprctl):
+                for dest in (os.path.join(hypr_prefix, "bin", "hyprctl"), os.path.join(local_bin, "hyprctl")):
+                    shutil.copyfile(src_hyprctl, dest)
+                    os.chmod(dest, 0o755)
+                print("[+] installed ~/.local/bin/hyprctl")
+
+        apk_dest = os.path.join(hypr_prefix, "share", "hyprland-android-bridge.apk")
+        apk_tmp = os.path.join(tmp, "apk_art")
+        os.makedirs(apk_tmp, exist_ok=True)
+        apk_src = None
+        if _download_gh_latest_artifact(
+            HYPRLAND_ANDROID_REPO,
+            "build-bridge-apk.yml",
+            "hyprland-android-bridge-debug-apk",
+            apk_tmp,
+            "downloading Hyprland Android Bridge APK",
+        ):
+            cand = os.path.join(apk_tmp, "app-debug.apk")
+            if os.path.isfile(cand):
+                apk_src = cand
+        if apk_src is None:
+            local_apk = os.path.join(HYPRLAND_ANDROID_DIR, "hyprland-android-bridge.apk")
+            if os.path.isfile(local_apk):
+                apk_src = local_apk
+                print(f"[+] using local bridge APK: {local_apk}")
+
+        if apk_src:
+            if os.path.exists(apk_dest):
+                os.chmod(apk_dest, 0o644)
+            shutil.copyfile(apk_src, apk_dest)
+            # Android 14+ requires APKs in CLASSPATH to be read-only
+            os.chmod(apk_dest, 0o444)
+            print(f"[+] installed {apk_dest} (chmod 444)")
+            if shutil.which("rish"):
+                rc = subprocess.run(["rish", "-c", f"pm install -r '{apk_dest}'"]).returncode
+                if rc == 0:
+                    print("[+] installed dev.hyprandroid.bridge APK via rish")
+                else:
+                    print(f"[!] rish pm install failed (rc={rc}); install {apk_dest} manually if needed")
+
+    # 3. Install hypr-android launcher (prefer local project checkout, else raw GitHub)
+    launcher_dest = os.path.join(local_bin, "hypr-android")
+    local_launcher = os.path.join(HYPRLAND_ANDROID_DIR, "scripts", "hypr-android")
+    if os.path.isfile(local_launcher):
+        shutil.copyfile(local_launcher, launcher_dest)
+        os.chmod(launcher_dest, 0o755)
+        print(f"[+] installed ~/.local/bin/hypr-android from {local_launcher}")
+    else:
+        ok = run(
+            f"curl -fsSL '{HYPRLAND_ANDROID_RAW}/scripts/hypr-android' -o '{launcher_dest}.tmp' && chmod 0755 '{launcher_dest}.tmp' && mv '{launcher_dest}.tmp' '{launcher_dest}'",
+            "installing ~/.local/bin/hypr-android",
+        ) and ok
+
+    # 4. Deploy Hyprland + Quickshell dotfiles from termux-dotfiles
+    hypr_assets = [
+        (("dotfiles", "hypr", "hyprland.lua"), "~/.config/hypr/hyprland.lua", 0o644),
+        (("dotfiles", "quickshell", "hyprland.qml"), "~/.config/quickshell/hyprland.qml", 0o644),
+        (("dotfiles", "quickshell", "launch-wayland.sh"), "~/.config/quickshell/launch-wayland.sh", 0o755),
+        (("dotfiles", "wayland", "quit-wayland.sh"), "~/.config/quickshell/quit-wayland.sh", 0o755),
+        (("dotfiles", "wayland", "foot", "foot.ini"), "~/.config/foot/foot.ini", 0o644),
+    ]
+    for src_parts, dest_raw, mode in hypr_assets:
+        ok = _install_asset(src_parts, dest_raw, mode) and ok
+
+    return 0 if ok else 1

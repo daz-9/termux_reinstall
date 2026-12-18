@@ -5,7 +5,7 @@ import shutil
 import sys
 
 from configure_lib.common import _run_handlers, failures, print_summary, run
-from configure_lib.gui import configure_panvk, configure_swayfx, configure_wayland, configure_x11
+from configure_lib.gui import configure_hyprland, configure_panvk, configure_swayfx, configure_wayland, configure_x11
 from configure_lib.shell import (
     configure_font,
     configure_git,
@@ -28,6 +28,8 @@ def dispatch(choices: tuple[str, ...]) -> int:
         "git": lambda: configure_git(),
         "x11": lambda: configure_x11(),
         "wayland": lambda: configure_wayland(),
+        "hyprland": lambda: configure_hyprland(),
+        "hypr-android": lambda: configure_hyprland(),
         "rish": lambda: configure_rish(),
         "panvk": lambda: configure_panvk(),
         "gpu": lambda: configure_panvk(),
@@ -49,7 +51,7 @@ def main() -> int:
     from simple_term_menu import TerminalMenu
 
     terminal_menu = TerminalMenu(
-        ["Zsh", "Neovim", "Font", "Tmux", "Git", "X11", "Wayland", "PanVK", "SwayFX"],
+        ["Zsh", "Neovim", "Font", "Tmux", "Git", "X11", "Wayland", "Hyprland", "PanVK", "SwayFX"],
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to configure (use space to select, enter to confirm):",

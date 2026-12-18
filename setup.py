@@ -151,6 +151,31 @@ def install_wayland() -> int:
     ])
 
 
+def install_hyprland() -> int:
+    """Install Termux runtime packages for native Hyprland (hyprland-android-native) + Quickshell."""
+    return _install_gui_packages([
+        "swaybg",
+        "foot",
+        "dbus",
+        "xorg-xwayland",
+        "libxkbcommon",
+        "pixman",
+        "cairo",
+        "pango",
+        "libdrm",
+        "libinput",
+        "libseat",
+        "libzip",
+        "librsvg",
+        "libdisplay-info",
+        "mesa",
+        "wayland",
+        "wayland-protocols",
+        "readline",
+        "gh",
+    ])
+
+
 # --- Xmake & LSP Tooling -----------------------------------------------------
 
 XMAKE_PLUGINS = {
@@ -342,11 +367,13 @@ def setup_core() -> int:
 
 
 def dispatch(choices: tuple[str, ...]) -> int:
-    """Dispatch setup choices ('core', 'x11', 'wayland') from menu entries or CLI flags."""
+    """Dispatch setup choices ('core', 'x11', 'wayland', 'hyprland') from menu entries or CLI flags."""
     handlers = {
         "core": lambda: setup_core(),
         "x11": lambda: install_x11(),
         "wayland": lambda: install_wayland(),
+        "hyprland": lambda: install_hyprland(),
+        "hypr-android": lambda: install_hyprland(),
     }
     rc = 0
     for choice in choices:
@@ -384,11 +411,11 @@ def main() -> int:
         try:
             from simple_term_menu import TerminalMenu
         except ImportError:
-            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --x11 --wayland")
+            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --x11 --wayland --hyprland")
             return 1
 
     terminal_menu = TerminalMenu(
-        ["Core", "X11", "Wayland"],
+        ["Core", "X11", "Wayland", "Hyprland"],
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to set up (use space to select, enter to confirm):",
