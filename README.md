@@ -33,7 +33,7 @@ termux_reinstall/
 Paste this into a fresh Termux session:
 
 ```sh
-pkg update && pkg upgrade -y && pkg install git jp2a ncurses-utils python-pip wget -y && git clone https://github.com/daz-9/termux_reinstall && cd termux_reinstall && python3 main.py
+pkg update && pkg upgrade -y && pkg install git jp2a ncurses-utils python-pip wget -y && git clone -b feat/hyprland-android-native https://github.com/daz-9/termux_reinstall && cd termux_reinstall && python3 main.py
 ```
 
 Use <kbd>Space</kbd> to select items in the menus and <kbd>Enter</kbd> to confirm.
@@ -54,6 +54,7 @@ Installs the packages:
 | GitHub | `git`, `git-delta`, `openssh`, `gh` |
 | **X11** *(optional in `setup.py`)* | Shared GUI (`x11-repo`, `tur-repo`, `clang`, `libx11`, `libxi`, `libxfixes`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `termux-x11-nightly`, `quickshell`, `rofi`, `mesa`, `mesa-demos`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `chromium`, `xorg-xcursorgen`) + `bspwm`, `polybar`, `sxhkd`, `fastcompmgr`, `feh`, `xfce4-terminal`, `alacritty`, `virglrenderer-android`, `xorg-xsetroot`, `xorg-xrdb` |
 | **Wayland** *(optional in `setup.py`)* | Shared GUI packages above + `sway`, `swaybg`, `foot` |
+| **Hyprland** *(optional in `setup.py`)* | Shared GUI packages above + `swaybg`, `foot`, `dbus`, `xorg-xwayland`, `libxkbcommon`, `pixman`, `cairo`, `pango`, `libdrm`, `libinput`, `libseat`, `libzip`, `librsvg`, `libdisplay-info`, `mesa`, `wayland`, `wayland-protocols`, `readline`, `gh` |
 
 Then sets **zsh** as the default shell (only if zsh actually installed).
 
@@ -70,6 +71,7 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 | **Git** | Configures `git-delta` side-by-side diffs with line numbers, `zdiff3` merge conflicts, and `diff.colorMoved` in `~/.gitconfig`, plus `delta` + Nerd Font icons in `~/.config/lazygit/config.yml` |
 | **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, X11 `quickshell` (`shell.qml` + `launch.sh` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal` (+ GTK3 scrollbar CSS), builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native`, installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
 | **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, `~/.local/bin/qs-native-go`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
+| **Hyprland** (`--hyprland` / `--hypr-android`) | Pulls native Hyprland (`ANativeWindow` + vendor EGL), `hyprctl`, bridge APK, and `hypr-android` launcher from [`daz-9/hyprland-android-native`](https://github.com/daz-9/hyprland-android-native) into `~/.local/hyprland` & `~/.local/bin`, links `/system/lib64/lib{EGL,GLESv2}.so` into `~/.local/lib/android-egl`, and deploys `hyprland.lua`, `hyprland.qml`, and `launch-wayland.sh` from [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles) |
 | **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` & `~/.local/bin/virgl-angle` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
 | **SwayFX** (`--swayfx`) | *(ARM Mali + PanVK)* Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
 
