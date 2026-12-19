@@ -31,8 +31,8 @@ def _collect_dependency_warnings(setup_sel: set[str], config_sel: set[str]) -> l
         return shutil.which(cmd) is None
 
     if "hyprland" in config_sel and "hyprland" not in setup_sel:
-        if _missing("gh") or _missing("foot"):
-            warnings.append("Configure 'Hyprland' without Setup 'Hyprland' (runtime deps / gh CLI may be missing).")
+        if _missing("foot"):
+            warnings.append("Configure 'Hyprland' without Setup 'Hyprland' (runtime deps may be missing).")
     if "wayland" in config_sel and "wayland" not in setup_sel:
         if _missing("sway") or _missing("foot") or _missing("quickshell"):
             warnings.append("Configure 'Wayland' without Setup 'Wayland' (sway / foot / quickshell may be missing).")

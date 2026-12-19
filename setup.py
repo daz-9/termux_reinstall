@@ -152,7 +152,6 @@ def install_hyprland() -> int:
         "wayland",
         "wayland-protocols",
         "readline",
-        "gh",
     ])
 
 

@@ -24,6 +24,10 @@ SWAYFX_PANVK_REF = os.environ.get("SWAYFX_PANVK_REF", "v0.6.1-panvk4")
 SWAYFX_PANVK_RAW = f"https://raw.githubusercontent.com/daz-9/termux-swayfx-panvk/{SWAYFX_PANVK_REF}"
 HYPRLAND_ANDROID_REPO = os.environ.get("HYPRLAND_ANDROID_REPO", "daz-9/hyprland-android-native")
 HYPRLAND_ANDROID_REF = os.environ.get("HYPRLAND_ANDROID_REF", "main")
+HYPRLAND_ANDROID_RELEASE_TAG = os.environ.get("HYPRLAND_ANDROID_RELEASE_TAG", "latest")
+HYPRLAND_ANDROID_RELEASE_BASE = (
+    f"https://github.com/{HYPRLAND_ANDROID_REPO}/releases/download/{HYPRLAND_ANDROID_RELEASE_TAG}"
+)
 HYPRLAND_ANDROID_RAW = f"https://raw.githubusercontent.com/{HYPRLAND_ANDROID_REPO}/{HYPRLAND_ANDROID_REF}"
 HYPRLAND_ANDROID_DIR = os.path.expanduser(
     os.environ.get("HYPRLAND_ANDROID_DIR", os.path.join(os.path.dirname(HERE), "hyprland-android-native"))
@@ -274,36 +278,24 @@ def configure_wayland() -> int:
     return 0
 
 
-def _download_gh_latest_artifact(repo: str, workflow: str, artifact_name: str, dest_dir: str, desc: str) -> bool:
-    """Download the latest successful GitHub Actions artifact for a workflow using `gh`."""
-    if not shutil.which("gh"):
-        print(f"[-] {desc} skipped: 'gh' CLI not found in PATH")
+def _download_release_asset(url: str, dest_path: str, desc: str) -> bool:
+    """Download a public release asset via curl (no gh authentication required)."""
+    if not shutil.which("curl"):
+        print(f"[-] {desc} skipped: 'curl' not found in PATH")
         failures.append(desc)
         return False
-    auth_rc = subprocess.run(["gh", "auth", "status"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
-    if auth_rc != 0:
-        print(f"[-] {desc} skipped: 'gh' is not authenticated (run: gh auth login)")
-        failures.append(f"{desc} (run: gh auth login)")
-        return False
+    tmp_path = f"{dest_path}.tmp"
     try:
-        res = subprocess.run(
-            ["gh", "run", "list", "-R", repo, "-w", workflow, "-s", "success", "-L", "1", "--json", "databaseId", "--jq", ".[0].databaseId"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        run_id = res.stdout.strip()
-        if not run_id:
-            print(f"[-] {desc} failed: no successful runs found for {workflow} in {repo}")
-            failures.append(desc)
-            return False
-        subprocess.run(
-            ["gh", "run", "download", run_id, "-R", repo, "-n", artifact_name, "-D", dest_dir],
-            check=True,
-        )
-        print(f"[+] downloaded {artifact_name} (run {run_id})")
+        subprocess.run(["curl", "-fsSL", url, "-o", tmp_path], check=True)
+        os.replace(tmp_path, dest_path)
+        print(f"[+] downloaded {os.path.basename(dest_path)}")
         return True
     except (subprocess.CalledProcessError, OSError) as e:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
         print(f"[-] {desc} failed: {e}")
         failures.append(desc)
         return False
@@ -327,55 +319,38 @@ def configure_hyprland() -> int:
     ):
         os.makedirs(d, exist_ok=True)
 
-    # 2. Pull prebuilt Aquamarine + Hyprland tarball, hyprctl, and bridge APK from hyprland-android-native CI
+    # 2. Pull prebuilt Aquamarine + Hyprland tarball, hyprctl, and bridge APK from public GitHub Release
     with tempfile.TemporaryDirectory() as tmp:
-        if _download_gh_latest_artifact(
-            HYPRLAND_ANDROID_REPO,
-            "build-aquamarine-hyprland.yml",
-            "hyprland-android-native-aarch64",
-            tmp,
+        tarball = os.path.join(tmp, "hyprland-android-native-aarch64.tar.gz")
+        if _download_release_asset(
+            f"{HYPRLAND_ANDROID_RELEASE_BASE}/hyprland-android-native-aarch64.tar.gz",
+            tarball,
             "downloading Hyprland + Aquamarine ARM64 tarball",
         ):
-            tarball = os.path.join(tmp, "hyprland-android-native-aarch64.tar.gz")
-            if os.path.isfile(tarball):
-                ok = run(f"tar -xzf '{tarball}' -C '{hypr_prefix}'", "extracting hyprland-android-native tarball") and ok
-            else:
-                print(f"[-] expected tarball not found: {tarball}")
-                failures.append("extracting hyprland-android-native tarball")
-                ok = False
+            ok = run(f"tar -xzf '{tarball}' -C '{hypr_prefix}'", "extracting hyprland-android-native tarball") and ok
         else:
             ok = False
 
-        hyprctl_tmp = os.path.join(tmp, "hyprctl_art")
-        os.makedirs(hyprctl_tmp, exist_ok=True)
-        if _download_gh_latest_artifact(
-            HYPRLAND_ANDROID_REPO,
-            "build-hyprctl.yml",
-            "hyprctl-aarch64",
-            hyprctl_tmp,
+        src_hyprctl = os.path.join(tmp, "hyprctl")
+        if _download_release_asset(
+            f"{HYPRLAND_ANDROID_RELEASE_BASE}/hyprctl",
+            src_hyprctl,
             "downloading hyprctl ARM64 binary",
         ):
-            src_hyprctl = os.path.join(hyprctl_tmp, "hyprctl")
-            if os.path.isfile(src_hyprctl):
-                for dest in (os.path.join(hypr_prefix, "bin", "hyprctl"), os.path.join(local_bin, "hyprctl")):
-                    shutil.copyfile(src_hyprctl, dest)
-                    os.chmod(dest, 0o755)
-                print("[+] installed ~/.local/bin/hyprctl")
+            for dest in (os.path.join(hypr_prefix, "bin", "hyprctl"), os.path.join(local_bin, "hyprctl")):
+                shutil.copyfile(src_hyprctl, dest)
+                os.chmod(dest, 0o755)
+            print("[+] installed ~/.local/bin/hyprctl")
 
         apk_dest = os.path.join(hypr_prefix, "share", "hyprland-android-bridge.apk")
-        apk_tmp = os.path.join(tmp, "apk_art")
-        os.makedirs(apk_tmp, exist_ok=True)
+        cand = os.path.join(tmp, "app-debug.apk")
         apk_src = None
-        if _download_gh_latest_artifact(
-            HYPRLAND_ANDROID_REPO,
-            "build-bridge-apk.yml",
-            "hyprland-android-bridge-debug-apk",
-            apk_tmp,
+        if _download_release_asset(
+            f"{HYPRLAND_ANDROID_RELEASE_BASE}/app-debug.apk",
+            cand,
             "downloading Hyprland Android Bridge APK",
         ):
-            cand = os.path.join(apk_tmp, "app-debug.apk")
-            if os.path.isfile(cand):
-                apk_src = cand
+            apk_src = cand
         if apk_src is None:
             local_apk = os.path.join(HYPRLAND_ANDROID_DIR, "hyprland-android-bridge.apk")
             if os.path.isfile(local_apk):
