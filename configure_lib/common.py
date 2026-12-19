@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETUP_MENU = ["Core", "Wayland", "Hyprland", "Rust", "DotNet", "Chromium", "Conan"]
 CONFIGURE_MENU = ["Zsh", "Neovim", "Font", "Tmux", "Git", "Wayland", "Hyprland", "PanVK", "SwayFX"]
 DOTFILES_REPO = os.environ.get("TERMUX_DOTFILES_REPO", "https://github.com/daz-9/termux-dotfiles.git")
+DOTFILES_BRANCH = os.environ.get("TERMUX_DOTFILES_BRANCH", "wayland-only")
 DOTFILES_DIR = os.path.expanduser(
     os.environ.get("TERMUX_DOTFILES_DIR", os.path.join(os.path.dirname(HERE), "termux-dotfiles"))
 )
@@ -20,8 +21,8 @@ def ensure_dotfiles_repo() -> str:
     if os.path.isdir(DOTFILES_DIR):
         return DOTFILES_DIR
     os.makedirs(os.path.dirname(DOTFILES_DIR), exist_ok=True)
-    print(f"[*] Cloning dotfiles repo into {DOTFILES_DIR} ...")
-    subprocess.run(["git", "clone", "--depth", "1", DOTFILES_REPO, DOTFILES_DIR], check=True)
+    print(f"[*] Cloning dotfiles repo ({DOTFILES_BRANCH}) into {DOTFILES_DIR} ...")
+    subprocess.run(["git", "clone", "--depth", "1", "-b", DOTFILES_BRANCH, DOTFILES_REPO, DOTFILES_DIR], check=True)
     return DOTFILES_DIR
 
 

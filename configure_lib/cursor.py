@@ -107,8 +107,8 @@ def _install_touch_cursor_theme() -> None:
     os.makedirs(cursors_dir, exist_ok=True)
     os.makedirs(default_dir, exist_ok=True)
 
-    shutil.copyfile(_asset_path("dotfiles", "x11", "cursors", "touchdot-index.theme"), os.path.join(theme_dir, "index.theme"))
-    shutil.copyfile(_asset_path("dotfiles", "x11", "cursors", "default-index.theme"), os.path.join(default_dir, "index.theme"))
+    shutil.copyfile(_asset_path("dotfiles", "gui", "cursors", "touchdot-index.theme"), os.path.join(theme_dir, "index.theme"))
+    shutil.copyfile(_asset_path("dotfiles", "gui", "cursors", "default-index.theme"), os.path.join(default_dir, "index.theme"))
 
     shapes = {
         "dot": _dot_pixel((205, 214, 244), (205, 214, 244), 0.38),

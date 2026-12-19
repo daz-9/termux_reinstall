@@ -215,10 +215,10 @@ def _configure_gui_common() -> None:
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     common_assets = [
-        (("dotfiles", "x11", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
-        (("dotfiles", "x11", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
-        (("dotfiles", "x11", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
-        (("dotfiles", "x11", "chromium-default.conf"), os.path.join(prefix, "etc", "chromium", "default.conf"), 0o644),
+        (("dotfiles", "gui", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
+        (("dotfiles", "gui", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
+        (("dotfiles", "gui", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
+        (("dotfiles", "gui", "chromium-default.conf"), os.path.join(prefix, "etc", "chromium", "default.conf"), 0o644),
         (("daemons", "bin", "chromium"), "~/.local/bin/chromium", 0o755),
         (("daemons", "bin", "chromium"), "~/.local/bin/chromium-browser", 0o755),
     ]
@@ -229,7 +229,7 @@ def _configure_gui_common() -> None:
 
     for profile_dir in sorted(glob.glob(os.path.expanduser("~/.config/mozilla/firefox/*.default*"))):
         if os.path.isdir(profile_dir):
-            _install_asset(("dotfiles", "x11", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
+            _install_asset(("dotfiles", "gui", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
 
 
 def _link_android_egl() -> None:
