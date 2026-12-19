@@ -54,7 +54,7 @@ Installs the packages:
 | Editor | `neovim`, `lua55`, `luarocks`, `lua-language-server`, `tree-sitter`, `basedpyright` (pip), `ruff`, `ripgrep`, `fd`, `fzf`, `lazygit` |
 | Shell & CLI | `zsh`, `starship`, `git`, `zip`, `eza`, `yazi`, `zoxide`, `bat`, `glow`, `tmux`, `man`, `manpages`, `fastfetch`, `termux-api`, `rish-shizuku` |
 | GitHub | `git`, `git-delta`, `openssh`, `gh` |
-| **Wayland** *(optional in `setup.py`)* | Shared GUI packages (`x11-repo`, `tur-repo`, `clang`, `golang`, `ecj`, `dx`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `quickshell`, `rofi`, `mesa`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `xorg-xcursorgen`) + `sway`, `swaybg`, `foot` |
+| **Wayland** *(optional in `setup.py`)* | Shared GUI packages (`x11-repo`, `tur-repo`, `clang`, `ecj`, `dx`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `quickshell`, `rofi`, `mesa`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `xorg-xcursorgen`) + `sway`, `swaybg`, `foot` |
 | **Hyprland** *(optional in `setup.py`)* | Shared GUI packages above + `swaybg`, `foot`, `dbus`, `xorg-xwayland`, `libxkbcommon`, `pixman`, `cairo`, `pango`, `libdrm`, `libinput`, `libseat`, `libzip`, `librsvg`, `libdisplay-info`, `mesa`, `wayland`, `wayland-protocols`, `readline`, `gh` |
 | **Optional** *(in `setup.py`)* | `--rust` (`rust`), `--dotnet` (`dotnet-sdk-9.0` + `csharp-ls`), `--chromium` (`chromium` from `tur-repo`), `--conan` (`conan` via pip) |
 

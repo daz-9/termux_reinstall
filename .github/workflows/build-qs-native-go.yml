@@ -2,7 +2,7 @@ name: Build qs-native-go (Go / Android ARM64)
 
 on:
   push:
-    branches: [GUI, main]
+    branches: [main, feat/hyprland-android-native, wayland-only]
     paths:
       - "daemons/qs-native-go/**"
       - ".github/workflows/build-qs-native-go.yml"
@@ -76,3 +76,32 @@ jobs:
         with:
           name: qs-native-go-aarch64-android
           path: daemons/qs-native-go/dist/qs-native-go-aarch64-android
+
+  publish-release:
+    name: Publish rolling release asset
+    needs: build-android
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: qs-native-go-aarch64-android
+          path: dist
+
+      - name: Create or update qs-native-go-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: qs-native-go-latest
+          ASSET: dist/qs-native-go-aarch64-android
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" \
+              --title "qs-native-go (Android ARM64 latest)" \
+              --notes "Rolling prebuilt static Android ARM64 binary built from daemons/qs-native-go." \
+              --prerelease
+          fi

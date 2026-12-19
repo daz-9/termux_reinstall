@@ -28,6 +28,10 @@ HYPRLAND_ANDROID_RAW = f"https://raw.githubusercontent.com/{HYPRLAND_ANDROID_REP
 HYPRLAND_ANDROID_DIR = os.path.expanduser(
     os.environ.get("HYPRLAND_ANDROID_DIR", os.path.join(os.path.dirname(HERE), "hyprland-android-native"))
 )
+QS_NATIVE_GO_URL = os.environ.get(
+    "QS_NATIVE_GO_URL",
+    "https://github.com/daz-9/termux_reinstall/releases/download/qs-native-go-latest/qs-native-go-aarch64-android",
+)
 
 PANVK_ENV_MARKER = "# >>> panvk hardware acceleration >>>"
 PANVK_ENV_ZSH = f"""
@@ -128,6 +132,28 @@ def _build_go_artifact(src_dir_parts: tuple[str, ...], pkg_target: str, dest_raw
         return False
 
 
+def _install_qs_native_go(dest_raw: str = "~/.local/bin/qs-native-go") -> bool:
+    """Download prebuilt static qs-native-go binary, falling back to local `go build`."""
+    dest = os.path.expanduser(dest_raw)
+    tmp_dest = f"{dest}.tmp"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if shutil.which("curl"):
+        try:
+            subprocess.run(["curl", "-fsSL", QS_NATIVE_GO_URL, "-o", tmp_dest], check=True)
+            os.chmod(tmp_dest, 0o755)
+            os.replace(tmp_dest, dest)
+            print(f"[+] downloaded prebuilt {dest_raw}")
+            return True
+        except (subprocess.CalledProcessError, OSError) as e:
+            if os.path.exists(tmp_dest):
+                try:
+                    os.unlink(tmp_dest)
+                except OSError:
+                    pass
+            print(f"[!] prebuilt qs-native-go download failed ({e}); falling back to local go build")
+    return _build_go_artifact(("daemons", "qs-native-go"), "./cmd/qs-native", dest_raw, 0o755)
+
+
 def _build_dex_artifact(src_parts: tuple[str, ...], dest_raw: str, mode: int = 0o400) -> bool:
     """Compile a Java source file to an Android DEX via ecj + dx and atomically install it."""
     ecj_bin = shutil.which("ecj")
@@ -183,7 +209,7 @@ def _configure_gui_common() -> None:
 
     _install_nerd_font_gui()
     _install_touch_cursor_theme()
-    _build_go_artifact(("daemons", "qs-native-go"), "./cmd/qs-native", "~/.local/bin/qs-native-go", 0o755)
+    _install_qs_native_go("~/.local/bin/qs-native-go")
     _build_dex_artifact(("daemons", "native", "MediaArtHelper.java"), "~/.local/share/qs-media-art.dex", 0o400)
     configure_rish()
 

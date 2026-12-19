@@ -98,7 +98,6 @@ def install_required_apps():
 
 GUI_COMMON_PACKAGES = [
     "clang",
-    "golang",
     "ecj",
     "dx",
     "dbus",
