@@ -35,7 +35,7 @@ termux_reinstall/
 Paste this into a fresh Termux session:
 
 ```sh
-pkg update && pkg upgrade -y && pkg install git ncurses-utils python-pip wget -y && git clone --depth=1 --filter=blob:none --sparse -b feat/hyprland-android-native https://github.com/daz-9/termux_reinstall && cd termux_reinstall && git sparse-checkout set --no-cone '/*' '!/benchmarks' && python3 main.py
+pkg update && pkg upgrade -y && pkg install git ncurses-utils python-pip wget -y && git clone --depth=1 --filter=blob:none --sparse -b wayland-only https://github.com/daz-9/termux_reinstall && cd termux_reinstall && git sparse-checkout set --no-cone '/*' '!/benchmarks' && python3 main.py
 ```
 
 Use <kbd>Space</kbd> to select items in the menus and <kbd>Enter</kbd> to confirm.
