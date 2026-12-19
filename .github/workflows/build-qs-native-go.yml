@@ -94,6 +94,7 @@ jobs:
       - name: Create or update qs-native-go-latest release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: qs-native-go-latest
           ASSET: dist/qs-native-go-aarch64-android
         run: |
@@ -101,6 +102,7 @@ jobs:
             gh release upload "$TAG" "$ASSET" --clobber
           else
             gh release create "$TAG" "$ASSET" \
+              --target "$GITHUB_SHA" \
               --title "qs-native-go (Android ARM64 latest)" \
               --notes "Rolling prebuilt static Android ARM64 binary built from daemons/qs-native-go." \
               --prerelease
