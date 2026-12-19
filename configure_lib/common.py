@@ -7,6 +7,8 @@ import subprocess
 # Everything that failed gets collected here and printed at the end
 failures: list[str] = []
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETUP_MENU = ["Core", "Wayland", "Hyprland", "Rust", "DotNet", "Chromium", "Conan"]
+CONFIGURE_MENU = ["Zsh", "Neovim", "Font", "Tmux", "Git", "Wayland", "Hyprland", "PanVK", "SwayFX"]
 DOTFILES_REPO = os.environ.get("TERMUX_DOTFILES_REPO", "https://github.com/daz-9/termux-dotfiles.git")
 DOTFILES_DIR = os.path.expanduser(
     os.environ.get("TERMUX_DOTFILES_DIR", os.path.join(os.path.dirname(HERE), "termux-dotfiles"))
@@ -71,21 +73,18 @@ def _install_dir_assets(src_parts: tuple[str, ...], dest_dir_raw: str, mode: int
             _install_asset((*src_parts, name), f"{dest_dir_raw.rstrip('/')}/{name}", mode)
 
 
-def _build_c_artifact(src_rel: tuple[str, ...], lib_copy_name: str, out_raw: str, cflags: list[str], mode: int) -> None:
-    """Copy a C source asset into ~/.local/lib and compile it with clang."""
+def _build_c_artifact(src_rel: tuple[str, ...], out_raw: str, cflags: list[str], mode: int) -> None:
+    """Compile a C source asset directly from the repo with clang."""
     out_path = os.path.expanduser(out_raw)
     if not shutil.which("clang"):
         print(f"[-] clang not found; skipping {out_raw} build")
         failures.append(f"building {out_raw}")
         return
 
-    lib_dir = os.path.expanduser("~/.local/lib")
-    os.makedirs(lib_dir, exist_ok=True)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    c_path = os.path.join(lib_dir, lib_copy_name)
+    src_path = _asset_path(*src_rel)
     try:
-        shutil.copyfile(_asset_path(*src_rel), c_path)
-        subprocess.run(["clang", *cflags, c_path, "-o", out_path], check=True)
+        subprocess.run(["clang", *cflags, src_path, "-o", out_path], check=True)
         os.chmod(out_path, mode)
         print(f"[+] built {out_raw}")
     except (OSError, subprocess.CalledProcessError) as e:
@@ -124,15 +123,28 @@ def print_summary():
         print(f"    - {f}")
 
 
+def render_progress(current: int, total: int, label: str, width: int = 20) -> str:
+    """Format a compact step progress bar without external dependencies."""
+    total = max(total, 1)
+    ratio = min(max(current / total, 0.0), 1.0)
+    filled = int(round(width * ratio))
+    bar = "█" * filled + "░" * (width - filled)
+    pct = int(round(ratio * 100))
+    return f"[{bar}] {current}/{total} ({pct:3d}%)  {label}"
+
+
 def _run_handlers(choices: tuple[str, ...], handlers: dict) -> int:
-    """Run each selected handler by name, isolating exceptions so remaining steps still run."""
+    """Run each selected handler by name with progress output, isolating exceptions so remaining steps still run."""
     rc = 0
-    for choice in choices:
+    total = len(choices)
+    for idx, choice in enumerate(choices, start=1):
         handler = handlers.get(choice.lower())
         if handler is None:
+            print(f"\n{render_progress(idx - 1, total, f'Invalid: {choice!r}')}")
             print(f"[!] Invalid choice: {choice!r}")
             rc = 1
             continue
+        print(f"\n{render_progress(idx - 1, total, f'Starting {choice}...')}")
         try:
             result = handler()
         except Exception as e:  # never let one step kill the rest
@@ -141,4 +153,6 @@ def _run_handlers(choices: tuple[str, ...], handlers: dict) -> int:
             result = 1
         if result != 0:
             rc = result
+        status = "done" if result == 0 else "failed"
+        print(render_progress(idx, total, f"{choice} ({status})"))
     return rc

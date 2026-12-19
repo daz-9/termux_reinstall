@@ -5,7 +5,7 @@
 > [!CAUTION]
 > **Not ready to be used yet.** Expect rough edges.
 
-Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + X11/Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, Hyprland/SwayFX/Sway/bspwm, and Quickshell.
+Turns a fresh Termux install into a **C/C++ dev environment** (with Python, C#, and Lua LSP support) and an opinionated **TUI + Wayland GUI setup**: zsh, Neovim, tmux, Nerd Font, Hyprland/SwayFX/Sway, and Quickshell.
 
 ## 📁 Repository Layout
 
@@ -15,7 +15,7 @@ termux_reinstall/
 ├── setup.py           # Core & X11/Wayland/Hyprland pkg / toolchain installer
 ├── configure.py       # CLI entrypoint for deploying configs, daemons & GPU stacks
 ├── configure_lib/     # Modular configure helpers (common, shell, cursor, GUI/Hyprland)
-├── daemons/           # Native C helpers (qs_native.c, tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), Go daemon (qs-native-go), wrappers & scripts
+├── daemons/           # Go daemon (qs-native-go), MediaArtHelper.java, Wayland C helpers (tgui_fix.c, tgui_evdev_kbd.c, android_egl_probe.c), wrappers
 ├── docs/              # Stack architecture notes (ARCHITECTURE.md for --native-egl + Termux:GUI, TERMUX_GUI_WIDGETS.md)
 ├── benchmarks/        # Profiling scripts & recorded results (RESULTS.md)
 └── .github/workflows/ # CI validation & aarch64-linux-android Go cross-compilation
@@ -35,7 +35,7 @@ termux_reinstall/
 Paste this into a fresh Termux session:
 
 ```sh
-pkg update && pkg upgrade -y && pkg install git jp2a ncurses-utils python-pip wget -y && git clone -b feat/hyprland-android-native https://github.com/daz-9/termux_reinstall && cd termux_reinstall && python3 main.py
+pkg update && pkg upgrade -y && pkg install git ncurses-utils python-pip wget -y && git clone --depth=1 --filter=blob:none --sparse -b feat/hyprland-android-native https://github.com/daz-9/termux_reinstall && cd termux_reinstall && git sparse-checkout set --no-cone '/*' '!/benchmarks' && python3 main.py
 ```
 
 Use <kbd>Space</kbd> to select items in the menus and <kbd>Enter</kbd> to confirm.
@@ -50,13 +50,13 @@ Installs the packages:
 
 | Category | Packages |
 |----------|----------|
-| C/C++ & Rust | `clang`, `lldb`, `gdb`, `make`, `bear`, `rust`, `xmake` (with custom `br`, `san`, `dbg` plugins & `clangd` templates), `conan` (pip) |
-| Editor | `neovim`, `lua55`, `luarocks`, `lua-language-server`, `tree-sitter`, `dotnet-sdk-9.0` + `csharp-ls`, `nodejs` + `basedpyright`, `ruff`, `ripgrep`, `fd`, `fzf`, `lazygit` |
+| C/C++ | `clang`, `lldb`, `gdb`, `make`, `bear`, `xmake` (with custom `br`, `san`, `dbg` plugins & `clangd` templates) |
+| Editor | `neovim`, `lua55`, `luarocks`, `lua-language-server`, `tree-sitter`, `basedpyright` (pip), `ruff`, `ripgrep`, `fd`, `fzf`, `lazygit` |
 | Shell & CLI | `zsh`, `starship`, `git`, `zip`, `eza`, `yazi`, `zoxide`, `bat`, `glow`, `tmux`, `man`, `manpages`, `fastfetch`, `termux-api`, `rish-shizuku` |
 | GitHub | `git`, `git-delta`, `openssh`, `gh` |
-| **X11** *(optional in `setup.py`)* | Shared GUI (`x11-repo`, `tur-repo`, `clang`, `libx11`, `libxi`, `libxfixes`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `termux-x11-nightly`, `quickshell`, `rofi`, `mesa`, `mesa-demos`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `chromium`, `xorg-xcursorgen`) + `bspwm`, `polybar`, `sxhkd`, `fastcompmgr`, `feh`, `xfce4-terminal`, `alacritty`, `virglrenderer-android`, `xorg-xsetroot`, `xorg-xrdb` |
-| **Wayland** *(optional in `setup.py`)* | Shared GUI packages above + `sway`, `swaybg`, `foot` |
+| **Wayland** *(optional in `setup.py`)* | Shared GUI packages (`x11-repo`, `tur-repo`, `clang`, `golang`, `ecj`, `dx`, `dbus`, `pulseaudio`, `termux-api`, `rish-shizuku`, `quickshell`, `rofi`, `mesa`, `vulkan-loader-generic`, `vulkan-tools`, `patchelf`, `fontconfig-utils`, `xorg-xcursorgen`) + `sway`, `swaybg`, `foot` |
 | **Hyprland** *(optional in `setup.py`)* | Shared GUI packages above + `swaybg`, `foot`, `dbus`, `xorg-xwayland`, `libxkbcommon`, `pixman`, `cairo`, `pango`, `libdrm`, `libinput`, `libseat`, `libzip`, `librsvg`, `libdisplay-info`, `mesa`, `wayland`, `wayland-protocols`, `readline`, `gh` |
+| **Optional** *(in `setup.py`)* | `--rust` (`rust`), `--dotnet` (`dotnet-sdk-9.0` + `csharp-ls`), `--chromium` (`chromium` from `tur-repo`), `--conan` (`conan` via pip) |
 
 Then sets **zsh** as the default shell (only if zsh actually installed).
 
@@ -71,10 +71,9 @@ If a step fails, the script prints why, carries on, and lists every failed step 
 | **Font** | Installs JetBrainsMono Nerd Font (`~/.termux/font.ttf` & `~/.local/share/fonts/`), Catppuccin Mocha colors (`~/.termux/colors.properties`), and Termux app tweaks (`~/.termux/termux.properties`: `bell-character = ignore`, `hide-soft-keyboard-on-startup`, `volume-keys = volume`, `extra-keys = []`, `disable-hardware-keyboard-shortcuts = false`, `back-key=escape`) |
 | **Tmux** | Writes `~/.tmux.conf` (Catppuccin Mocha bar, mouse support, `Ctrl-a`/`Ctrl-b` prefix, `\|`/`-` splits, `Alt+Arrow` pane switching, `vi` copy mode with Android clipboard via `termux-clipboard-set`) |
 | **Git** | Configures `git-delta` side-by-side diffs with line numbers, `zdiff3` merge conflicts, and `diff.colorMoved` in `~/.gitconfig`, plus `delta` + Nerd Font icons in `~/.config/lazygit/config.yml` |
-| **X11** (`--x11`) | Deploys Catppuccin Mocha configs for `bspwm`, `sxhkd`, `polybar`, X11 `quickshell` (`shell.qml` + `launch.sh` + `components/`), `fastcompmgr`, `rofi`, and `xfce4-terminal` (+ GTK3 scrollbar CSS), builds `TouchDot-Mocha` cursor theme, installs touch-scaled Chromium (`~/.local/bin/chromium`, `CHROMIUM_SCALE`) + Firefox `user.js`, compiles `~/.local/bin/qs-native`, installs `~/.local/bin/rish` + Quickshell helpers (`weather.py`, `android_status.py`, `wifi.py`, `notifications.py`), and writes `~/start-x11.sh` (`desktop`) |
-| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`, without X11 `shell.qml`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native`, `~/.local/bin/qs-native-go`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs + Quickshell helpers, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
+| **Wayland** (`--wayland`) | Deploys Catppuccin Mocha configs for `swayfx`, `sway`, `foot`, and **Wayland-only** `quickshell` (`wayland.qml` + `launch-wayland.sh` + `components/`), builds `TouchDot-Mocha` cursor theme, `~/.local/bin/qs-native-go`, `~/.local/share/qs-media-art.dex`, and `~/.local/lib/libtgui_fix.so` (`--tgui` orientation/color shim), installs `rofi` + Chromium/Firefox configs, and writes `~/start-wayland.sh` (`desktop-wayland`, with `--native-egl`, interactive `--touch`/`--mouse` picker, and optional root `tgui-evdev-kbd` hardware keyboard bridge) |
 | **Hyprland** (`--hyprland` / `--hypr-android`) | Pulls native Hyprland (`ANativeWindow` + vendor EGL), `hyprctl`, bridge APK, and `hypr-android` launcher from [`daz-9/hyprland-android-native`](https://github.com/daz-9/hyprland-android-native) into `~/.local/hyprland` & `~/.local/bin`, links `/system/lib64/lib{EGL,GLESv2}.so` into `~/.local/lib/android-egl`, and deploys `hyprland.lua`, `hyprland.qml`, and `launch-wayland.sh` from [`daz-9/termux-dotfiles`](https://github.com/daz-9/termux-dotfiles) |
-| **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` & `~/.local/bin/virgl-angle` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
+| **PanVK** (`--panvk` / `--gpu`) | *(ARM Mali GPUs only)* Installs Mali PanVK Vulkan ICD + `$PREFIX/lib/panvk-wsi/` symlinks + `~/.local/bin/gpu` from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) and adds PanVK ICD env exports to `~/.zshrc` and `~/.bashrc` |
 | **SwayFX** (`--swayfx`) | *(ARM Mali + PanVK)* Downloads & verifies the prebuilt patched `wlroots 0.20.2` / `scenefx 0.5.0` / `swayfx 0.6.1` release from [`daz-9/termux-swayfx-panvk`](https://github.com/daz-9/termux-swayfx-panvk) into `~/.local` and deploys `~/.config/swayfx/config` & `desktop-wayland` |
 
 #### Custom `xmake` commands
@@ -108,10 +107,9 @@ Skip the menus by passing flags (case-insensitive, any number of them):
 
 ```sh
 python main.py --setup --configure
-python setup.py --core --hyprland                              # or --wayland, --x11 (any combination)
-python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --x11, --wayland, --hyprland, --panvk, --swayfx
+python setup.py --core --hyprland                              # or --wayland, --rust, --dotnet, --chromium, --conan (any combination)
+python configure.py --zsh --font --tmux --git --astronvim     # also supports --neovim, --termux, --rish, --wayland, --hyprland, --panvk, --swayfx
 hypr-android                                                   # start native Hyprland (ANativeWindow + vendor EGL, 90Hz/60Hz)
-desktop                                                        # start X11 (bspwm + Quickshell/Polybar)
 desktop-wayland [swayfx|sway] [--native-egl|--tgui|--x11] [--touch|--mouse] [--shoji|--quickshell] [--renderer=pixman|gles2|vulkan]
 gpu --check                                                    # verify PanVK Vulkan & Zink OpenGL
 ```

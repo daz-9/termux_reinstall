@@ -1,4 +1,4 @@
-"""X11, Wayland, PanVK, SwayFX, and Quickshell GUI configuration."""
+"""Wayland, Hyprland, PanVK, SwayFX, and Quickshell GUI configuration."""
 
 import glob
 import os
@@ -64,34 +64,6 @@ def _run_remote_bash_script(url: str, desc: str, extra_args: tuple[str, ...] = (
         return False
 
 
-def _install_quickshell_helper_wrapper(out_raw: str = "~/.local/bin/qs-native-rs") -> None:
-    """Install the Python helper wrapper for Quickshell until daemons/qs-native-go replaces it."""
-    out_path = os.path.expanduser(out_raw)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-
-    wrapper = """#!/bin/sh
-cmd="$1"; shift
-scripts="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/scripts"
-case "$cmd" in
-  android-status) exec python3 "$scripts/android_status.py" "$@" ;;
-  wifi)           exec python3 "$scripts/wifi.py" "$@" ;;
-  notifications)  exec python3 "$scripts/notifications.py" "$@" ;;
-  weather)        exec python3 "$scripts/weather.py" "$@" ;;
-  *) echo "qs-native helper wrapper: unknown subcommand '$cmd'" >&2; exit 2 ;;
-esac
-"""
-    try:
-        if os.path.islink(out_path):
-            os.unlink(out_path)
-        with open(out_path, "w", encoding="utf-8") as f:
-            f.write(wrapper)
-        os.chmod(out_path, 0o755)
-        print(f"[+] wrote {out_raw} (Python fallback wrapper)")
-    except OSError as e:
-        print(f"[-] writing {out_raw} failed: {e}")
-        failures.append(f"writing {out_raw}")
-
-
 def configure_panvk() -> int:
     """Install PanVK Vulkan ICD + WSI symlinks and gpu wrapper from daz-9/termux-swayfx-panvk."""
     ok = _run_remote_bash_script(
@@ -104,11 +76,6 @@ def configure_panvk() -> int:
         f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/gpu' -o '{gpu_dest}.tmp' && chmod 0755 '{gpu_dest}.tmp' && mv '{gpu_dest}.tmp' '{gpu_dest}'",
         "installing ~/.local/bin/gpu",
     ) and ok
-    virgl_dest = os.path.expanduser("~/.local/bin/virgl-angle")
-    ok = run(
-        f"curl -fsSL '{SWAYFX_PANVK_RAW}/bin/virgl-angle' -o '{virgl_dest}.tmp' && chmod 0755 '{virgl_dest}.tmp' && mv '{virgl_dest}.tmp' '{virgl_dest}'",
-        "installing ~/.local/bin/virgl-angle",
-    ) and ok
     _append_rc_block("~/.zshrc", PANVK_ENV_MARKER, PANVK_ENV_ZSH, "panvk hardware acceleration")
     _append_rc_block("~/.bashrc", PANVK_ENV_MARKER, PANVK_ENV_BASH, "panvk hardware acceleration")
     return 0 if ok else 1
@@ -116,6 +83,8 @@ def configure_panvk() -> int:
 
 def configure_swayfx() -> int:
     """Install prebuilt patched wlroots/scenefx/swayfx release from daz-9/termux-swayfx-panvk and deploy config."""
+    _configure_gui_common()
+    _link_android_egl()
     extra_args = (f"--tag={SWAYFX_PANVK_REF}",) if SWAYFX_PANVK_REF.startswith("v") else ()
     ok = _run_remote_bash_script(
         f"{SWAYFX_PANVK_RAW}/scripts/install-release.sh",
@@ -194,8 +163,15 @@ def _build_dex_artifact(src_parts: tuple[str, ...], dest_raw: str, mode: int = 0
         return False
 
 
+_gui_common_done = False
+
+
 def _configure_gui_common() -> None:
-    """Install shared GUI assets: wallpaper, Nerd Fonts, cursor theme, qs-native, qs-native-go, Quickshell components/scripts, rofi, and browser wrappers."""
+    """Install shared GUI assets once per run: wallpaper, Nerd Fonts, cursor theme, qs-native-go, MediaArtHelper, Quickshell components, rofi, and browser wrappers."""
+    global _gui_common_done
+    if _gui_common_done:
+        return
+    _gui_common_done = True
     wall_dir = os.path.expanduser("~/.local/share/wallpapers")
     wall_path = os.path.join(wall_dir, "wallpaper.jpg")
     if not os.path.exists(wall_path):
@@ -207,18 +183,12 @@ def _configure_gui_common() -> None:
 
     _install_nerd_font_gui()
     _install_touch_cursor_theme()
-    _build_c_artifact(("daemons", "native", "qs_native.c"), "qs_native.c", "~/.local/bin/qs-native", ["-O2", "-Wall", "-Wextra", "-Werror", "-lm", "-lX11", "-lXi", "-lXfixes"], 0o755)
     _build_go_artifact(("daemons", "qs-native-go"), "./cmd/qs-native", "~/.local/bin/qs-native-go", 0o755)
     _build_dex_artifact(("daemons", "native", "MediaArtHelper.java"), "~/.local/share/qs-media-art.dex", 0o400)
-    _install_quickshell_helper_wrapper("~/.local/bin/qs-native-rs")
     configure_rish()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     common_assets = [
-        (("daemons", "scripts", "quickshell", "android_status.py"), "~/.config/quickshell/scripts/android_status.py", 0o755),
-        (("daemons", "scripts", "quickshell", "weather.py"), "~/.config/quickshell/scripts/weather.py", 0o755),
-        (("daemons", "scripts", "quickshell", "wifi.py"), "~/.config/quickshell/scripts/wifi.py", 0o755),
-        (("daemons", "scripts", "quickshell", "notifications.py"), "~/.config/quickshell/scripts/notifications.py", 0o755),
         (("dotfiles", "x11", "rofi", "config.rasi"), "~/.config/rofi/config.rasi", 0o644),
         (("dotfiles", "x11", "chromium", "chromium-flags.conf"), "~/.config/chromium-flags.conf", 0o644),
         (("dotfiles", "x11", "chromium", "chromium.desktop"), "~/.local/share/applications/chromium.desktop", 0o644),
@@ -236,48 +206,29 @@ def _configure_gui_common() -> None:
             _install_asset(("dotfiles", "x11", "firefox-user.js"), os.path.join(profile_dir, "user.js"), 0o644)
 
 
-def configure_x11() -> int:
-    """Build shared GUI daemons and deploy X11 (bspwm, polybar, sxhkd, xfce4-terminal, X11 Quickshell) configs."""
-    _configure_gui_common()
-
-    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
-    prefix_bin = os.path.join(prefix, "bin")
-    x11_assets = [
-        (("dotfiles", "x11", "Xresources"), "~/.Xresources", 0o644),
-        (("dotfiles", "x11", "bspwm", "bspwmrc"), "~/.config/bspwm/bspwmrc", 0o755),
-        (("dotfiles", "x11", "sxhkd", "sxhkdrc"), "~/.config/sxhkd/sxhkdrc", 0o644),
-        (("dotfiles", "x11", "polybar", "config.ini"), "~/.config/polybar/config.ini", 0o644),
-        (("dotfiles", "x11", "polybar", "battery.sh"), "~/.config/polybar/battery.sh", 0o755),
-        (("dotfiles", "x11", "polybar", "launch.sh"), "~/.config/polybar/launch.sh", 0o755),
-        (("dotfiles", "quickshell", "shell.qml"), "~/.config/quickshell/shell.qml", 0o644),
-        (("dotfiles", "quickshell", "launch.sh"), "~/.config/quickshell/launch.sh", 0o755),
-        (("dotfiles", "x11", "xfce4", "terminalrc"), "~/.config/xfce4/terminal/terminalrc", 0o644),
-        (("dotfiles", "x11", "xfce4", "xfce4-terminal.xml"), "~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml", 0o644),
-        (("dotfiles", "x11", "gtk-3.0", "gtk.css"), "~/.config/gtk-3.0/gtk.css", 0o644),
-        (("dotfiles", "x11", "start-x11.sh"), "~/start-x11.sh", 0o755),
-        (("dotfiles", "x11", "start-x11.sh"), os.path.join(prefix_bin, "desktop"), 0o755),
-    ]
-    for src_parts, dest_raw, mode in x11_assets:
-        _install_asset(src_parts, dest_raw, mode)
-    return 0
+def _link_android_egl() -> None:
+    """Symlink Android's vendor libEGL/libGLESv2 into ~/.local/lib/android-egl for compositor-only native EGL."""
+    if not (os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK)):
+        return
+    android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
+    os.makedirs(android_egl_dir, exist_ok=True)
+    for soname, target in (
+        ("libEGL.so.1", "/system/lib64/libEGL.so"),
+        ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
+    ):
+        link_path = os.path.join(android_egl_dir, soname)
+        if os.path.lexists(link_path):
+            os.unlink(link_path)
+        os.symlink(target, link_path)
+    print("[+] linked Android vendor EGL/GLES in ~/.local/lib/android-egl")
 
 
 def configure_wayland() -> int:
     """Build shared GUI daemons + tgui shim and deploy Wayland (sway, swayfx, foot, Wayland-only Quickshell) configs."""
     _configure_gui_common()
-    _build_c_artifact(("daemons", "native", "tgui_fix.c"), "tgui_fix.c", "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-ldl"], 0o755)
-    _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "tgui_evdev_kbd.c", "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
-    if os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK):
-        android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
-        os.makedirs(android_egl_dir, exist_ok=True)
-        for soname, target in (
-            ("libEGL.so.1", "/system/lib64/libEGL.so"),
-            ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
-        ):
-            link_path = os.path.join(android_egl_dir, soname)
-            if os.path.lexists(link_path):
-                os.unlink(link_path)
-            os.symlink(target, link_path)
+    _build_c_artifact(("daemons", "native", "tgui_fix.c"), "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", "-ldl"], 0o755)
+    _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
+    _link_android_egl()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
     prefix_bin = os.path.join(prefix, "bin")
@@ -301,6 +252,11 @@ def _download_gh_latest_artifact(repo: str, workflow: str, artifact_name: str, d
     if not shutil.which("gh"):
         print(f"[-] {desc} skipped: 'gh' CLI not found in PATH")
         failures.append(desc)
+        return False
+    auth_rc = subprocess.run(["gh", "auth", "status"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    if auth_rc != 0:
+        print(f"[-] {desc} skipped: 'gh' is not authenticated (run: gh auth login)")
+        failures.append(f"{desc} (run: gh auth login)")
         return False
     try:
         res = subprocess.run(
@@ -332,18 +288,7 @@ def configure_hyprland() -> int:
     ok = True
 
     # 1. Android vendor EGL/GLES symlinks (~/.local/lib/android-egl)
-    if os.access("/system/lib64/libEGL.so", os.R_OK) and os.access("/system/lib64/libGLESv2.so", os.R_OK):
-        android_egl_dir = os.path.expanduser("~/.local/lib/android-egl")
-        os.makedirs(android_egl_dir, exist_ok=True)
-        for soname, target in (
-            ("libEGL.so.1", "/system/lib64/libEGL.so"),
-            ("libGLESv2.so.2", "/system/lib64/libGLESv2.so"),
-        ):
-            link_path = os.path.join(android_egl_dir, soname)
-            if os.path.lexists(link_path):
-                os.unlink(link_path)
-            os.symlink(target, link_path)
-        print("[+] linked Android vendor EGL/GLES in ~/.local/lib/android-egl")
+    _link_android_egl()
 
     hypr_prefix = os.path.expanduser("~/.local/hyprland")
     local_bin = os.path.expanduser("~/.local/bin")
@@ -418,11 +363,14 @@ def configure_hyprland() -> int:
             os.chmod(apk_dest, 0o444)
             print(f"[+] installed {apk_dest} (chmod 444)")
             if shutil.which("rish"):
-                rc = subprocess.run(["rish", "-c", f"pm install -r '{apk_dest}'"]).returncode
-                if rc == 0:
-                    print("[+] installed dev.hyprandroid.bridge APK via rish")
-                else:
-                    print(f"[!] rish pm install failed (rc={rc}); install {apk_dest} manually if needed")
+                try:
+                    rc = subprocess.run(["rish", "-c", f"pm install -r '{apk_dest}'"], timeout=60).returncode
+                    if rc == 0:
+                        print("[+] installed dev.hyprandroid.bridge APK via rish")
+                    else:
+                        print(f"[!] rish pm install failed (rc={rc}); install {apk_dest} manually if needed")
+                except subprocess.TimeoutExpired:
+                    print(f"[!] rish pm install timed out after 60s; install {apk_dest} manually if needed")
 
     # 3. Install hypr-android launcher (prefer local project checkout, else raw GitHub)
     launcher_dest = os.path.join(local_bin, "hypr-android")

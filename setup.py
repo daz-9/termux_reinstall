@@ -5,18 +5,22 @@ import os
 import shutil
 import subprocess
 import sys
-from time import sleep
+
+from configure_lib.common import SETUP_MENU, render_progress
 
 # Everything that failed gets collected here and printed at the end
 failures: list[str] = []
+_repos_updated = False
+_x11_repo_ready = False
 
+DPKG_OPTS = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+NONINTERACTIVE_ENV = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
 
-# --- Helpers -----------------------------------------------------------------
 
 def run(cmd, desc: str) -> bool:
     """Run a command, report failure to the user and keep going. Returns True on success."""
     try:
-        subprocess.run(cmd, shell=isinstance(cmd, str), check=True)
+        subprocess.run(cmd, shell=isinstance(cmd, str), check=True, env=NONINTERACTIVE_ENV)
         return True
     except (subprocess.CalledProcessError, OSError) as e:
         print(f"[-] {desc} failed: {e}")
@@ -36,25 +40,24 @@ def print_summary():
 
 # --- Package Installation ----------------------------------------------------
 
-def welcome_message():
-    """Display the startup ASCII banner."""
-    from colorama import Fore, Style
-
-    try:
-        subprocess.run("jp2a https://assets.stickpng.com/images/613098fd48f1e30004910189.png --color", shell=True)
-    except subprocess.CalledProcessError:
-        pass
-    print(Style.BRIGHT + Fore.BLUE + "[+] Created by: meow \n")
-    sleep(2)
-    print(Style.BRIGHT + Fore.BLUE + "\n[+] Installed")
-    sleep(2)
+def _ensure_repos(gui: bool = False) -> None:
+    """Enable required Termux repos and run pkg update/upgrade at most once per run."""
+    global _repos_updated, _x11_repo_ready
+    if gui and not _x11_repo_ready:
+        repos = "x11-repo tur-repo" if not _repos_updated else "x11-repo"
+        run(f"pkg install {repos} -y", f"installing {repos}")
+        _x11_repo_ready = True
+    elif not _repos_updated:
+        run("pkg install tur-repo -y", "installing tur-repo")
+    if not _repos_updated:
+        run(["pkg", "update", "-y"], "pkg update")
+        run(["pkg", "upgrade", "-y", *DPKG_OPTS], "pkg upgrade")
+        _repos_updated = True
 
 
 def initialize_pkg():
-    """Update Termux package lists and install bootstrap utilities."""
-    run(["pkg", "update", "-y"], "pkg update")
-    run(["pkg", "upgrade", "-y"], "pkg upgrade")
-    run("pkg install curl wget jp2a ncurses-utils -y", "installing installation apps (curl, wget, jp2a, ncurses-utils)")
+    """Enable repos and update Termux package lists once."""
+    _ensure_repos(gui=False)
 
 
 def _install_packages(packages: list[str]):
@@ -64,9 +67,9 @@ def _install_packages(packages: list[str]):
 
     # pkg takes much longer than apt for bulk installs, so try apt first
     try:
-        subprocess.run("apt install " + packages_str + " -y", check=True, shell=True)
+        subprocess.run(["apt", "install", "-y", *DPKG_OPTS, *packages], check=True, env=NONINTERACTIVE_ENV)
         return
-    except subprocess.CalledProcessError:
+    except (subprocess.CalledProcessError, OSError):
         print("[-] apt install failed, falling back to installing one by one with pkg...")
 
     # One bad package makes bulk install fail; install individually to isolate failures
@@ -76,17 +79,18 @@ def _install_packages(packages: list[str]):
 
 def install_required_apps():
     """Install core CLI, C/C++ toolchain, Neovim, and GitHub packages."""
-    run("pkg install tur-repo -y", "installing tur-repo")
+    _ensure_repos(gui=False)
 
     _install_packages([
         # Base / shell
+        "curl", "wget", "ncurses-utils",
         "fastfetch", "zip", "git", "zsh", "starship", "eza", "yazi", "zoxide",
         "bat", "glow", "tmux", "man", "manpages", "termux-api", "rish-shizuku",
-        # C/C++ & Rust toolchains
-        "clang", "lldb", "gdb", "make", "bear", "rust",
+        # C/C++ toolchain
+        "clang", "lldb", "gdb", "make", "bear", "xmake",
         # Neovim + pickers + native LSP runtimes
         "neovim", "lua55", "luarocks", "lua-language-server", "tree-sitter",
-        "dotnet-sdk-9.0", "nodejs", "ruff", "ripgrep", "fd", "fzf", "lazygit",
+        "ruff", "ripgrep", "fd", "fzf", "lazygit",
         # GitHub / Git
         "git-delta", "openssh", "gh",
     ])
@@ -94,52 +98,29 @@ def install_required_apps():
 
 GUI_COMMON_PACKAGES = [
     "clang",
+    "golang",
     "ecj",
     "dx",
-    "libx11",
-    "libxi",
-    "libxfixes",
     "dbus",
     "pulseaudio",
     "termux-api",
     "rish-shizuku",
-    "termux-x11-nightly",
     "quickshell",
     "rofi",
     "mesa",
-    "mesa-demos",
     "vulkan-loader-generic",
     "vulkan-tools",
     "patchelf",
     "fontconfig-utils",
-    "chromium",
     "xorg-xcursorgen",
 ]
 
 
 def _install_gui_packages(extra: list[str]) -> int:
-    """Enable x11-repo/tur-repo and install common GUI dependencies plus stack-specific packages."""
-    run("pkg install x11-repo tur-repo -y", "installing x11-repo and tur-repo")
-    run(["pkg", "update", "-y"], "pkg update")
-    run(["pkg", "upgrade", "-y"], "pkg upgrade")
+    """Enable x11-repo/tur-repo (once per run) and install common GUI dependencies plus stack-specific packages."""
+    _ensure_repos(gui=True)
     _install_packages(GUI_COMMON_PACKAGES + extra)
     return 0
-
-
-def install_x11() -> int:
-    """Install Termux X11, bspwm, polybar, sxhkd, fastcompmgr, and Quickshell stack."""
-    return _install_gui_packages([
-        "bspwm",
-        "polybar",
-        "sxhkd",
-        "fastcompmgr",
-        "feh",
-        "xfce4-terminal",
-        "alacritty",
-        "virglrenderer-android",
-        "xorg-xsetroot",
-        "xorg-xrdb",
-    ])
 
 
 def install_wayland() -> int:
@@ -312,26 +293,42 @@ def install_csharp_ls():
     run("dotnet tool install --global csharp-ls --version 0.16.0", "installing csharp-ls")
 
 
+def install_rust() -> int:
+    """Install the Rust toolchain (optional)."""
+    _install_packages(["rust"])
+    return 0
+
+
+def install_dotnet() -> int:
+    """Install .NET 9 SDK and csharp-ls 0.16.0 (optional)."""
+    _install_packages(["dotnet-sdk-9.0"])
+    install_csharp_ls()
+    return 0
+
+
+def install_chromium() -> int:
+    """Install Chromium from tur-repo (optional)."""
+    _ensure_repos(gui=False)
+    _install_packages(["chromium"])
+    return 0
+
+
 def install_basedpyright():
-    """Install basedpyright globally via npm for Python type checking in Neovim."""
+    """Install basedpyright via pip for Python type checking in Neovim."""
     if shutil.which("basedpyright-langserver"):
         print("[+] basedpyright already installed, skipping")
         return
-    if not shutil.which("npm"):
-        print("[-] npm not found, skipping basedpyright install")
-        failures.append("basedpyright skipped: npm not installed")
-        return
-    print("[*] basedpyright not found, installing via npm...")
-    run("npm install -g basedpyright", "installing basedpyright")
+    print("[*] basedpyright not found, installing via pip...")
+    run("python -m pip install basedpyright", "installing basedpyright")
 
 
-def install_conan():
-    """Install Conan C/C++ package manager via pip."""
+def install_conan() -> int:
+    """Install Conan C/C++ package manager via pip (optional)."""
     if shutil.which("conan"):
         print("[+] conan already installed, skipping")
-        return
+        return 0
     print("[*] conan not found, installing via pip...")
-    run("python -m pip install conan", "installing conan")
+    return 0 if run("python -m pip install conan", "installing conan") else 1
 
 
 def clean_up():
@@ -350,38 +347,36 @@ def clean_up():
 def setup_core() -> int:
     """Run core Termux package, toolchain, xmake, and LSP setup."""
     initialize_pkg()
-    run("python -m pip install rich colorama==0.4.6", "pip install rich/colorama")
-
-    try:
-        welcome_message()
-    except ImportError:  # in case colorama could not be installed
-        print("[!] colorama could not be installed, skipping banner")
 
     install_required_apps()
     install_xmake()
-    install_csharp_ls()
     install_basedpyright()
-    install_conan()
     clean_up()
     return 0
 
 
 def dispatch(choices: tuple[str, ...]) -> int:
-    """Dispatch setup choices ('core', 'x11', 'wayland', 'hyprland') from menu entries or CLI flags."""
+    """Dispatch setup choices from menu entries or CLI flags."""
     handlers = {
         "core": lambda: setup_core(),
-        "x11": lambda: install_x11(),
         "wayland": lambda: install_wayland(),
         "hyprland": lambda: install_hyprland(),
         "hypr-android": lambda: install_hyprland(),
+        "rust": lambda: install_rust(),
+        "dotnet": lambda: install_dotnet(),
+        "chromium": lambda: install_chromium(),
+        "conan": lambda: install_conan(),
     }
     rc = 0
-    for choice in choices:
+    total = len(choices)
+    for idx, choice in enumerate(choices, start=1):
         handler = handlers.get(choice.lower())
         if handler is None:
+            print(f"\n{render_progress(idx - 1, total, f'Invalid: {choice!r}')}")
             print(f"[!] Invalid choice: {choice!r}")
             rc = 1
             continue
+        print(f"\n{render_progress(idx - 1, total, f'Starting {choice}...')}")
         try:
             result = handler()
         except Exception as e:  # never let one step kill the rest
@@ -390,6 +385,8 @@ def dispatch(choices: tuple[str, ...]) -> int:
             result = 1
         if result != 0:
             rc = result
+        status = "done" if result == 0 else "failed"
+        print(render_progress(idx, total, f"{choice} ({status})"))
     return rc
 
 
@@ -411,11 +408,11 @@ def main() -> int:
         try:
             from simple_term_menu import TerminalMenu
         except ImportError:
-            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --x11 --wayland --hyprland")
+            print("[-] simple-term-menu is missing. Run with flags instead: python setup.py --core --wayland --hyprland [--rust --dotnet --chromium --conan]")
             return 1
 
     terminal_menu = TerminalMenu(
-        ["Core", "X11", "Wayland", "Hyprland"],
+        SETUP_MENU,
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to set up (use space to select, enter to confirm):",

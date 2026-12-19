@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Configure Zsh/Starship, Neovim (AstroNvim + native LSPs), Font/Colors, Tmux, Rish, and X11/Wayland GUIs."""
+"""Configure Zsh/Starship, Neovim (AstroNvim + native LSPs), Font/Colors, Tmux, Rish, and Wayland/Hyprland GUIs."""
 
 import shutil
 import sys
 
-from configure_lib.common import _run_handlers, failures, print_summary, run
-from configure_lib.gui import configure_hyprland, configure_panvk, configure_swayfx, configure_wayland, configure_x11
+from configure_lib.common import CONFIGURE_MENU, _run_handlers, failures, print_summary, run
+from configure_lib.gui import configure_hyprland, configure_panvk, configure_swayfx, configure_wayland
 from configure_lib.shell import (
     configure_font,
     configure_git,
@@ -26,7 +26,6 @@ def dispatch(choices: tuple[str, ...]) -> int:
         "termux": lambda: configure_font(),
         "tmux": lambda: configure_tmux(),
         "git": lambda: configure_git(),
-        "x11": lambda: configure_x11(),
         "wayland": lambda: configure_wayland(),
         "hyprland": lambda: configure_hyprland(),
         "hypr-android": lambda: configure_hyprland(),
@@ -51,7 +50,7 @@ def main() -> int:
     from simple_term_menu import TerminalMenu
 
     terminal_menu = TerminalMenu(
-        ["Zsh", "Neovim", "Font", "Tmux", "Git", "X11", "Wayland", "Hyprland", "PanVK", "SwayFX"],
+        CONFIGURE_MENU,
         multi_select=True,
         show_multi_select_hint=True,
         title="Select what to configure (use space to select, enter to confirm):",

@@ -315,18 +315,22 @@ def _install_nerd_font_gui() -> bool:
         else:
             ok = False
     if updated and shutil.which("fc-cache"):
-        run("fc-cache -f", "refreshing Fontconfig cache")
+        run("fc-cache", "refreshing Fontconfig cache")
     return ok
 
 
 def configure_font() -> int:
     """Download JetBrainsMono Nerd Font, install Catppuccin colors, and set termux.properties."""
     termux_dir = os.path.expanduser("~/.termux")
+    termux_font = os.path.join(termux_dir, "font.ttf")
     ok = run("mkdir -p ~/.termux/", "creating ~/.termux")
-    ok = ok and run(
-        f"curl -fsSL '{NERD_FONT_BASE}/JetBrainsMonoNerdFont-Regular.ttf' -o ~/.termux/font.ttf.tmp && mv ~/.termux/font.ttf.tmp ~/.termux/font.ttf",
-        "downloading Nerd Font",
-    )
+    if ok and not os.path.exists(termux_font):
+        ok = run(
+            f"curl -fsSL '{NERD_FONT_BASE}/JetBrainsMonoNerdFont-Regular.ttf' -o ~/.termux/font.ttf.tmp && mv ~/.termux/font.ttf.tmp ~/.termux/font.ttf",
+            "downloading Nerd Font",
+        )
+    elif ok:
+        print("[+] ~/.termux/font.ttf already exists, skipping download")
     ok = _install_nerd_font_gui() and ok
     ok = _install_asset(("dotfiles", "termux", "colors.properties"), "~/.termux/colors.properties") and ok
     ok = _configure_termux_properties(termux_dir) and ok

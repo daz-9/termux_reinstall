@@ -2,7 +2,7 @@ name: CI (Shell, Python, C, QML & Fake-HOME Configure)
 
 on:
   push:
-    branches: [GUI, main]
+    branches: [main, feat/hyprland-android-native]
   pull_request:
   workflow_dispatch:
 
@@ -16,24 +16,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Checkout termux-dotfiles
+        uses: actions/checkout@v4
+        with:
+          repository: daz-9/termux-dotfiles
+          path: termux-dotfiles
+
       - name: Install native build & lint tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang libx11-dev libxi-dev libxfixes-dev shellcheck x11-apps
+            clang shellcheck
 
       - name: Shell syntax & ShellCheck
         run: |
           scripts=(
             daemons/bin/chromium
             daemons/bin/rish
-            dotfiles/quickshell/launch.sh
-            dotfiles/quickshell/launch-wayland.sh
-            dotfiles/wayland/start-wayland.sh
-            dotfiles/x11/bspwm/bspwmrc
-            dotfiles/x11/polybar/battery.sh
-            dotfiles/x11/polybar/launch.sh
-            dotfiles/x11/start-x11.sh
+            termux-dotfiles/quickshell/launch-wayland.sh
+            termux-dotfiles/wayland/start-wayland.sh
           )
           for s in "${scripts[@]}"; do
             bash -n "$s"
@@ -43,7 +44,7 @@ jobs:
       - name: Python compile & unit checks
         run: |
           python3 - <<'PY'
-          import glob, importlib.util, json, os, py_compile, subprocess, sys, tempfile
+          import glob, py_compile, subprocess, sys
 
           py_files = ["main.py", "setup.py", "configure.py"] + glob.glob("configure_lib/*.py") + glob.glob("daemons/**/*.py", recursive=True)
           for f in py_files:
@@ -53,30 +54,11 @@ jobs:
           for script in ("configure.py", "main.py", "setup.py"):
               rc = subprocess.run([sys.executable, script, "--nonexistent-ci-flag"], capture_output=True).returncode
               assert rc != 0, f"{script} returned 0 for invalid flag"
-
-          # Test weather.py config precedence (defaults -> weather.json -> WEATHER_* env)
-          spec = importlib.util.spec_from_file_location("qs_weather", "daemons/scripts/quickshell/weather.py")
-          weather = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(weather)
-
-          with tempfile.TemporaryDirectory() as td:
-              cfg_path = os.path.join(td, "weather.json")
-              weather.CONFIG_PATH = cfg_path
-              assert weather.load_config()[:2] == (weather.DEFAULT_LATITUDE, weather.DEFAULT_LONGITUDE)
-              with open(cfg_path, "w", encoding="utf-8") as f:
-                  json.dump({"latitude": 41.01, "longitude": 28.97, "label": "Istanbul", "timezone": "Europe/Istanbul"}, f)
-              assert weather.load_config() == (41.01, 28.97, "Istanbul", "Europe/Istanbul")
-              os.environ["WEATHER_LABEL"] = "CustomCity"
-              try:
-                  assert weather.load_config()[2] == "CustomCity"
-              finally:
-                  os.environ.pop("WEATHER_LABEL", None)
           print("Python checks OK")
           PY
 
       - name: Compile C native daemons with -Werror
         run: |
-          clang -O2 -Wall -Wextra -Werror daemons/native/qs_native.c -o /tmp/qs-native -lm -lX11 -lXi -lXfixes
           clang -shared -fPIC -O2 -Wall -Wextra -Werror daemons/native/tgui_fix.c -o /tmp/libtgui_fix.so -ldl
 
       - name: Validate Quickshell QML components & qmldir
@@ -84,7 +66,7 @@ jobs:
           python3 - <<'PY'
           import glob, os, re
 
-          comp_dir = "dotfiles/quickshell/components"
+          comp_dir = "termux-dotfiles/quickshell/components"
           qmldir_path = os.path.join(comp_dir, "qmldir")
           assert os.path.isfile(qmldir_path), "missing components/qmldir"
 
@@ -101,7 +83,7 @@ jobs:
           actual = {os.path.basename(p) for p in glob.glob(os.path.join(comp_dir, "*.qml"))}
           assert declared == actual, f"qmldir mismatch: declared={declared}, actual={actual}"
 
-          qml_files = glob.glob("dotfiles/quickshell/**/*.qml", recursive=True)
+          qml_files = glob.glob("termux-dotfiles/quickshell/**/*.qml", recursive=True)
           assert qml_files, "no QML files found"
           for path in qml_files:
               text = open(path, encoding="utf-8").read()
@@ -123,22 +105,21 @@ jobs:
           printf 'stub' > "$FAKE_PREFIX/share/rish-shizuku.dex"
 
           # Verify --wayland alone deploys Wayland Quickshell only (no X11 shell.qml/launch.sh)
-          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --wayland
+          TERMUX_DOTFILES_DIR="$PWD/termux-dotfiles" HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --wayland
           test -e "$FAKE_HOME/.config/quickshell/wayland.qml" || { echo "Missing wayland.qml" >&2; exit 1; }
           test -e "$FAKE_HOME/.config/quickshell/launch-wayland.sh" || { echo "Missing launch-wayland.sh" >&2; exit 1; }
           test ! -e "$FAKE_HOME/.config/quickshell/shell.qml" || { echo "Unexpected X11 shell.qml under --wayland" >&2; exit 1; }
           test ! -e "$FAKE_HOME/.config/quickshell/launch.sh" || { echo "Unexpected X11 launch.sh under --wayland" >&2; exit 1; }
 
-          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11 --wayland
+          TERMUX_DOTFILES_DIR="$PWD/termux-dotfiles" HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --wayland
           # Re-run to verify idempotency
-          HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --x11 --wayland
+          TERMUX_DOTFILES_DIR="$PWD/termux-dotfiles" HOME="$FAKE_HOME" PREFIX="$FAKE_PREFIX" python3 configure.py --tmux --git --wayland
 
           for f in \
             "$FAKE_HOME/.tmux.conf" \
             "$FAKE_HOME/.config/lazygit/config.yml" \
             "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf" \
             "$FAKE_HOME/.local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf" \
-            "$FAKE_HOME/.local/bin/qs-native" \
             "$FAKE_HOME/.local/lib/libtgui_fix.so" \
             "$FAKE_HOME/.local/bin/rish" \
             "$FAKE_HOME/.local/bin/chromium" \
@@ -146,13 +127,11 @@ jobs:
             "$FAKE_HOME/.config/swayfx/config" \
             "$FAKE_HOME/.config/chromium-flags.conf" \
             "$FAKE_HOME/.local/share/applications/chromium.desktop" \
-            "$FAKE_HOME/.config/quickshell/shell.qml" \
             "$FAKE_HOME/.config/quickshell/wayland.qml" \
             "$FAKE_HOME/.config/quickshell/components/qmldir" \
             "$FAKE_HOME/.config/quickshell/components/Theme.qml" \
             "$FAKE_HOME/.config/quickshell/components/WidgetHub.qml" \
             "$FAKE_HOME/.icons/TouchDot-Mocha/cursors/left_ptr" \
-            "$FAKE_PREFIX/bin/desktop" \
             "$FAKE_PREFIX/bin/desktop-wayland"
           do
             test -e "$f" || { echo "Missing deployed artifact: $f" >&2; exit 1; }
