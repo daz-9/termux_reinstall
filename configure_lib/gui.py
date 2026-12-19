@@ -254,6 +254,7 @@ def configure_wayland() -> int:
     _configure_gui_common()
     _build_c_artifact(("daemons", "native", "tgui_fix.c"), "~/.local/lib/libtgui_fix.so", ["-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror", "-ldl"], 0o755)
     _build_c_artifact(("daemons", "native", "tgui_evdev_kbd.c"), "~/.local/bin/tgui-evdev-kbd", ["-O2", "-Wall", "-Wextra"], 0o755)
+    print("[!] Note: tgui-evdev-kbd (Termux:GUI physical keyboard bridge) and start-wayland.sh Desktop Boost require root (su); Hyprland does not.")
     _link_android_egl()
 
     prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")

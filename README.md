@@ -30,6 +30,7 @@ termux_reinstall/
 > [!IMPORTANT]
 > - **Newcomers:** Install the **GitHub release builds** of [Termux](https://github.com/termux/termux-app/releases), [Termux:GUI](https://github.com/termux/termux-gui/releases) (`0.1.6+`, default Wayland `--native-egl` host), and [Termux:X11](https://github.com/termux/termux-x11/releases) (X11 / legacy `--x11` fallback) — do **not** use the Google Play Store builds.
 > - **Widgets requirement:** **Shizuku** and **Termux:API** (both the Android app and `termux-api` package) are required for the Quickshell widgets (MediaSession, Focus/DND, Calendar & Agenda, Wi-Fi scan/toggle, system diagnostics, and Android Notifications).
+> - **Root requirement:** **Hyprland (`hypr-android`) does not require root** (only optional `rish` for auto-installing the bridge APK). On **Wayland/SwayFX (`Termux:GUI`)**, `tgui-evdev-kbd` (physical keyboard bridge reading `/dev/input/event*`) and `start-wayland.sh`'s Desktop Boost (top-app cgroups / Mali devfreq) **require root (`su`)** — without root, both are skipped gracefully.
 > - **GPU note:** **`--panvk`** (Vulkan/Zink) is specific to **ARM Mali GPUs** (tested on Mali-G68 MC5). By contrast, **`desktop-wayland` (`--native-egl`)** uses Android's own vendor `/system/lib64/lib{EGL,GLESv2}.so` driver for the `swayfx` compositor and does not depend on PanVK; on non-Mali GPUs, skip `--panvk` and either test `--native-egl` with `daemons/native/android_egl_probe.c` or use `desktop-wayland sway` (`pixman`) / `desktop` (X11).
 
 Paste this into a fresh Termux session:

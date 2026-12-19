@@ -52,6 +52,9 @@ def _collect_dependency_warnings(setup_sel: set[str], config_sel: set[str]) -> l
         if missing_labels:
             warnings.append(f"Configure {', '.join(missing_labels)} without Setup 'Core' (missing required binaries).")
 
+    if ("wayland" in config_sel or "swayfx" in config_sel) and _missing("su"):
+        warnings.append("Configure 'Wayland'/'SwayFX' without root (su): tgui-evdev-kbd hardware keyboard forwarding and Desktop Boost will be disabled (use Hyprland for root-free physical keyboard input).")
+
     return warnings
 
 
