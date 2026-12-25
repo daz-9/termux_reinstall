@@ -81,4 +81,4 @@ Every request and response is:
 
 ## Reusing Existing Telemetry
 
-Spawn `~/.local/bin/qs-native sys-diag` over a `pipe2(..., O_CLOEXEC)` and read newline-delimited JSON samples every ~2s (`cpu`, `gpu`, `mem_used`, `mem_total`, `mem_pct`, `bat_pct`, `bat_status`, `temp_c`, `watts`, `wifi_ok`, `wifi_rate`, `wifi_rssi`, `ip`). On exit, `kill(child, SIGKILL)` + `waitpid()` so `qs-native` (which sleeps 2s between ticks) doesn't stall shutdown.
+Spawn `~/.local/bin/qs-native-go sys-diag` (or legacy `~/.local/bin/qs-native sys-diag`) over a `pipe2(..., O_CLOEXEC)` and read newline-delimited JSON samples every ~2s (`cpu`, `gpu`, `mem_used`, `mem_total`, `mem_pct`, `bat_pct`, `bat_status`, `temp_c`, `watts`, `wifi_ok`, `wifi_rate`, `wifi_rssi`, `ip`). On exit, `kill(child, SIGKILL)` + `waitpid()` so the child doesn't stall shutdown.

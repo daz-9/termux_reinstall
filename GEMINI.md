@@ -67,7 +67,7 @@ Use these exact tokens across Quickshell, Polybar, Rofi, `bspwm`, `sway`, `xfce4
   - Top-to-bottom grouping separated by `60×2px` `#45475a` dividers:
     1. **Launchers:** App drawer (`rofi -show drun`), Terminal (`xfce4-terminal` on X11 / `foot` on Wayland), Window switcher (`rofi -show window`)
     2. **Workspaces `1`–`6` & Layout:** Live `bspc subscribe report` / Sway IPC / `ext_workspace_manager_v1` state (`focused` blue pill, `occupied` surface pill + `8px` blue dot, `empty` transparent), followed by Monocle/Tiled toggle (`M`/`T`) on X11
-    3. **Widgets & Notifications toggle:** 1-finger tap opens the two-part floating Widget Hub (`WidgetsDrawerContent.qml`: upper part with Open-Meteo Weather + 3-day forecast, Focus/DND, Termux:API & Shizuku diagnostics, and Wi-Fi status/metrics/scanner; lower part with MediaSession and Calendar + merged Agenda; hold any card to expand, tap non-button area to collapse, swipe left to close, or swipe left/right on Calendar to step months). 2-finger tap or `380ms` hold opens the Android Notifications drawer (`NotificationsDrawerContent.qml`, powered by `notifications.py` via Termux:API + `rish`)
+    3. **Widgets & Notifications toggle:** 1-finger tap opens the two-part floating Widget Hub (`WidgetsDrawerContent.qml`: upper part with Open-Meteo Weather + 3-day forecast, Focus/DND, Termux:API & Shizuku diagnostics, and Wi-Fi status/metrics/scanner; lower part with MediaSession and Calendar + merged Agenda; hold any card to expand, tap non-button area to collapse, swipe left to close, or swipe left/right on Calendar to step months). 2-finger tap or `380ms` hold opens the Android Notifications drawer (`NotificationsDrawerContent.qml`, powered by `qs-native-go` `org.termux.QsNative.Notifications` with 15s TTL cache)
     4. **Spacer** (`Layout.fillHeight: true`, tap/hold toggle fallback for Widgets & Notifications on Wayland)
     5. **Window actions:** Float toggle, Fullscreen toggle, Close window
     6. **Audio:** `+`, Mute/`%` badge, `-` (instant visual update on tap)
@@ -93,9 +93,9 @@ Termux:X11 is configured in **Touchscreen mode** (direct touch input rather than
 ## 6. Termux / Android Runtime Constraints
 
 - **SELinux `/proc` & `/sys` limits:** `/proc/stat`, `/proc/loadavg`, `/proc/uptime`, `/sys/class/power_supply`, `/sys/class/net`, and `/sys/class/thermal` return `Permission denied` from unprivileged Termux processes. Never enable Polybar's `internal/cpu`, `internal/battery`, or `internal/temperature`:
-  - Read CPU via readable `/proc/<pid>/stat` (`qs-native-go` / `qs-native cpu` / `qs-native sys-diag`).
-  - Read battery via `timeout 4 termux-battery-status` (`battery.sh` / `qs-native-go` / `qs-native sys-diag`).
-  - Read RAM via `/proc/meminfo` (`internal/memory` / `qs-native-go` / `qs-native sys-diag`).
+  - Read CPU via readable `/proc/<pid>/stat` (`qs-native-go` / legacy `qs-native cpu` or `sys-diag`).
+  - Read battery via `timeout 4 termux-battery-status` (`qs-native-go` / legacy `battery.sh` or `qs-native sys-diag`).
+  - Read RAM via `/proc/meminfo` (`qs-native-go` / Polybar `internal/memory`).
   - Query Android services (MediaSession, Focus/DND, Calendar, Wi-Fi, Notifications, Bluetooth) via the singular D-Bus daemon **`qs-native-go`** (`org.termux.QsNative` with persistent `rish.Pipe`, keeping `rish-shizuku.dex` chmod `0400` for Android 14+) or the legacy `qs-native` C helper.
 - **Hotkeys (`sxhkd 0.6.3`):** Never combine `{alt,super}` with a second `{...}` brace group when the command also expands `{...}`—keep separate `alt + ...` and `super + ...` stanzas.
 - **Safe X11 verification:** Test GUI changes headlessly on `DISPLAY=:9` (`termux-x11 :9` without `am start`) and kill all `:9` processes/sockets afterward so the foreground Android screen is never hijacked.
