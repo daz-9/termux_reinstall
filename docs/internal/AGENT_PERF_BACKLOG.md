@@ -24,12 +24,6 @@
 
 These items are **verified bottlenecks** with smaller per-frame impact than the items above, queued here so future agents know what remains worth tackling next—and what **not** to waste time on.
 
-### B1. [Resolved via `qs-native-go`] Fold One-Shot `rish` / `termux-api` Helper Calls into Persistent Pipe
-- **Status:** Completed in `daemons/qs-native-go/internal/rish` (`rish.Pipe` persistent actor serving `MediaStatus`, `FocusStatus`, `Calendar`, `Android.Probe`, `Wifi.*`, and `Notifications.*` over `org.termux.QsNative`).
-
-### B2. [Resolved via `qs-native-go`] Event-Driven PulseAudio Watcher Without Extra `pactl` Forks
-- **Status:** Completed in `daemons/qs-native-go/internal/audio` (`AudioUpdated` D-Bus signal + `SetVolume`/`AdjustVolume`/`ToggleMute`).
-
 ### B3. Multi-Rect Damage Readback in `scenefx` & `wlroots` *(Legacy `--x11` Zink fallback only)*
 - **Where:** `patches/scenefx/0001-fx-renderer-data-ptr-zink.patch` (`fx_pass.c`) and `patches/wlroots/0007-gles2-data-ptr-zink.patch` (`pass.c`).
 - **Issue:** `pass_mark_dirty()` tracks a single axis-aligned bounding box (`dirty_x1..dirty_x2`, `dirty_y1..dirty_y2`). If two small regions update in the same frame at opposite corners (e.g., top-right clock tick in topbar + left dock workspace indicator), the bounding box expands to nearly `2560×1600` (`16.4 MB` `glReadPixels`).

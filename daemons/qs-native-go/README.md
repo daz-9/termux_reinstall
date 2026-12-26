@@ -1,18 +1,11 @@
 # `qs-native-go` (Go + Singular D-Bus Daemon)
 
-Active Go daemon replacing the removed Rust prototype (`daemons/qs-native-rs`) and consolidating [`daemons/native/qs_native.c`](../native/qs_native.c) + [`daemons/scripts/quickshell/*.py`](../scripts/quickshell/) behind a **single persistent Go daemon** communicating over a **singular D-Bus socket** (built via `.github/workflows/build-qs-native-go.yml` and deployed by `configure_lib/gui.py`).
+Active Go daemon replacing the removed Rust prototype (`daemons/qs-native-rs`), the former `qs_native.c` helper, and `daemons/scripts/quickshell/*.py` behind a **single persistent Go daemon** communicating over a **singular D-Bus socket** (built via `.github/workflows/build-qs-native-go.yml` and deployed by `configure_lib/gui.py`).
 
 ---
 
-## 1. What Changed from the Rust Migration Path
+## 1. Architecture
 
-In the earlier Rust prototype (`daemons/qs-native-rs/`, now removed):
-- **Implemented in Rust (5/14):** `cpu`, `android-status`, `wifi`, `notifications`, `weather`.
-- **Stubbed in Rust (9/14):** `sys-diag`, `media-stream`, `media-status`, `focus-status`, `focus-toggle`, `calendar`, `wl-workspaces`, `hide-cursor`, `submenu-watch`.
-- **Architectural gap (`docs/internal/AGENT_PERF_BACKLOG.md` B1 & B2):** Even with Rust's `<2 ms` startup, every `android-status`, `wifi`, and `notifications` call still spawned a fresh `rish` (`app_process` JVM) or `termux-api` process (`~770–1140 ms` wall latency), and `pactl subscribe` spawned 3 processes per sink event.
-
-### The Go + Singular D-Bus Architecture
-Instead of 14 separate CLI invocations / separate long-running helper processes:
 1. **One persistent daemon (`qs-native-go daemon`)** started once with the session (`start-wayland.sh` / `start-x11.sh`).
 2. **Singular D-Bus socket:**
    - Default: `DBUS_SESSION_BUS_ADDRESS` (already launched by `dbus-launch --exit-with-session` in `start-wayland.sh` and `start-x11.sh`).
@@ -20,7 +13,7 @@ Instead of 14 separate CLI invocations / separate long-running helper processes:
    - Bus name: `org.termux.QsNative`
    - Object path: `/org/termux/QsNative`
 3. **Shared `rish.Pipe` actor:** One persistent `/system/bin/app_process` (`rish`) child process in `internal/rish` serves `MediaStatus`, `FocusStatus`, `FocusToggle`, `Calendar`, `Android.Probe`, `Wifi.*`, and `Notifications.*` (`<5 ms` instead of `~800 ms` per-call JVM startup).
-4. **Backward-compatible thin CLI client:** Running `qs-native-go <subcommand> [args...]` dials the same singular D-Bus socket, invokes the method (or subscribes to the signal), and prints JSON to stdout—so `WidgetHub.qml`, `wayland.qml`, `shell.qml`, and `polybar` keep working while you migrate them to D-Bus directly.
+4. **Backward-compatible thin CLI client:** Running `qs-native-go <subcommand> [args...]` dials the same singular D-Bus socket, invokes the method (or subscribes to the signal), and prints JSON to stdout.
 
 ---
 
